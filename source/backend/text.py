@@ -95,6 +95,7 @@ class WakeWord:
 
     def match(self, text: str) -> tuple[bool, str]:
         """يعيد (هل نودي الاسم، بقية الكلام بدونه)."""
+        text = re.sub(r"\b(جار|غار|jar)[\s-]+(فيس|فيز|vis|vice)\b", r"\1\2", text, flags=re.I)  # Whisper يفصل الاسم أحيانًا
         tokens = text.split()
         norm = [normalize(t).replace(" ", "") for t in tokens]
         near = [i for i in range(len(tokens)) if i < 3 or i >= len(tokens) - 2]

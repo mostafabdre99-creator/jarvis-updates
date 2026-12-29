@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY'];
+const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY'];
 
 window.jarvis.get().then((v) => {
   for (const id of TEXT) {
@@ -7,7 +7,7 @@ window.jarvis.get().then((v) => {
     if (id === 'FISH_TTS_MODEL' && ![...$(id).options].some((o) => o.value === v[id])) $(id).add(new Option(v[id], v[id]));
     $(id).value = v[id];
   }
-  $('AUTO_LISTEN').checked = v.AUTO_LISTEN === '1';
+  for (const id of ['AUTO_LISTEN', 'CHAT_MODE']) $(id).checked = v[id] === '1';
   const missing = [['GROQ_API_KEY', 'مفتاح Groq'], ['FISH_API_KEY', 'مفتاح Fish Audio'], ['FISH_VOICE_MODEL_ID', 'الصوت']];
 
   $('form').addEventListener('submit', async (e) => {
@@ -20,7 +20,7 @@ window.jarvis.get().then((v) => {
     }
     $('save').disabled = true; $('msg').textContent = 'جارٍ التشغيل…';
     const values = Object.fromEntries(TEXT.map((id) => [id, $(id).value]));
-    values.AUTO_LISTEN = $('AUTO_LISTEN').checked ? '1' : '0';
+    for (const id of ['AUTO_LISTEN', 'CHAT_MODE']) values[id] = $(id).checked ? '1' : '0';
     await window.jarvis.save(values);
   });
 });

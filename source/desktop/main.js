@@ -105,7 +105,7 @@ function createWindow() {
 function openSettings() {
   if (settings) { settings.focus(); return; }
   settings = new BrowserWindow({
-    width: 560, height: 730, useContentSize: true, resizable: false, minimizable: false, maximizable: false,
+    width: 560, height: 850, useContentSize: true, resizable: false, minimizable: false, maximizable: false,
     title: 'إعدادات Jarvis', icon: ICON, backgroundColor: '#12151e', autoHideMenuBar: true, parent: win || undefined,
     webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
@@ -207,6 +207,7 @@ ipcMain.handle('update:run', async (e) => {
     nativeTheme.themeSource = 'dark';
     app.setAppUserModelId('local.jarvis.assistant');
     fs.mkdirSync(HOME, { recursive: true });
+    env.migrate(ENV_FILE);
     port = await freePort();
     // الميكروفون فقط، ولواجهتنا فقط
     const ours = (url) => { try { return new URL(url).origin === origin(); } catch { return false; } };

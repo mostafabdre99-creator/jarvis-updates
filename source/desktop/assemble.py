@@ -28,7 +28,7 @@ res = out / "resources"
 for f in ("boot.js", "updater.js", "main.js", "env.js", "preload.js", "settings.html", "settings.js", "package.json", "icon.png", "icon-tray.png"):
     shutil.copy(ROOT / "desktop" / f, res / "app")
 skip = shutil.ignore_patterns("__pycache__", "*.pyc")
-for d in ("backend", "tools", "prompts", "frontend", "config"):
+for d in ("backend", "tools", "prompts", "frontend", "config", "models"):
     shutil.copytree(ROOT / d, res / "server" / d, ignore=skip)
 for f in ("run.py", ".env.example"):
     shutil.copy(ROOT / f, res / "server")
@@ -44,10 +44,25 @@ def ignore(folder, names):
 
 shutil.copytree(py, res / "python", ignore=ignore)
 # علامات البيئة تُقيَّم على جهاز البناء، فنزيلها لأن الهدف هو Windows
-reqs = [line.split(";")[0].strip() for line in (ROOT / "requirements.txt").read_text().splitlines() if line.strip()]
+reqs = [line.split(";")[0].strip() for line in (ROOT / "requirements.txt").read_text().splitlines()
+        if line.strip() and ">= \"3.14\"" not in line]
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-compile", "--only-binary=:all:", "--platform", "win_amd64",
                 "--python-version", "3.13", "--implementation", "cp", "--target", str(res / "python/Lib/site-packages"),
                 *reqs, "comtypes", "colorama"], check=True)
+
+# ما لا يحتاجه التشغيل: يصغّر المثبّت وعدد ملفات التحديث
+site = res / "python/Lib/site-packages"
+for f in sorted(site.rglob("*"), reverse=True):
+    rel = f.relative_to(site)
+    parts = rel.parts
+    heavy = parts[0] in ("numpy", "onnxruntime") and (
+        {"tests", "f2py", "distutils", "testing", "_pyinstaller", "doc", "typing", "transformers", "tools", "quantization", "datasets", "backend"} & set(parts[1:-1])
+        or f.suffix in (".pyi", ".h", ".c", ".lib", ".a", ".cu", ".pxd", ".md", ".whl"))
+    unused = f.suffix == ".whl" or parts[0].split("-")[0] in ("bin", "google", "protobuf", "flatbuffers", "sympy", "mpmath", "coloredlogs", "humanfriendly", "pyreadline3")
+    if f.is_file() and (heavy or unused):
+        f.unlink()
+    elif f.is_dir() and not any(f.iterdir()):
+        f.rmdir()
 
 if (ROOT / "desktop/update-source.json").exists():
     shutil.copy(ROOT / "desktop/update-source.json", res / "app")

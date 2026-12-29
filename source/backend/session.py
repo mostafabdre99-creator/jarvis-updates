@@ -39,6 +39,9 @@ class Session:
         self.window_task: asyncio.Task | None = None
         self.speculative: asyncio.Task | None = None
         self.segment_active = False
+        self.woken = False            # سمعنا الاسم في المقطع الحالي
+        self.scan: asyncio.Task | None = None
+        self.scan_at = 0
         self._assistant_with_calls: dict = {}
         self.carry = b""              # كلام قوطع قبل تحويله إلى نص؛ يُضم إلى ما بعده
         self.tts: SpeechStream | None = None
@@ -154,16 +157,38 @@ class Session:
             elif kind == "pause":
                 self._drop_speculative()
                 if not self.carry:
-                    self.speculative = asyncio.create_task(self._transcribe(pcm, self.segment_active))
+                    self.speculative = asyncio.create_task(
+                        self._transcribe(pcm, True) if self.segment_active else self._if_called(pcm))
                     self.speculative.add_done_callback(lambda t: t.cancelled() or t.exception())
             elif kind == "resume":
                 self._drop_speculative()
             elif kind == "drop":
                 self._drop_speculative()
-                if self.segment_active and not self.pending:
+                if (self.segment_active or self.woken) and not self.pending:
                     await self.listen()
             elif kind == "end":
                 await self._speech_ended(pcm)
+        self._scan_for_name()
+
+    def _scan_for_name(self) -> None:
+        """يفحص آخر ثانيتين كل 200 مللي ثانية أثناء الكلام، ليلتفت فور سماع اسمه."""
+        seg, model = self.segmenter, self.core.wake_model
+        if not model or not seg.in_speech or self.segment_active or self.woken or (self.scan and not self.scan.done()):
+            return
+        if abs(len(seg.frames) - self.scan_at) < 6:
+            return
+        self.scan_at = len(seg.frames)
+        frames = b"".join(seg.frames[-62:])
+
+        async def scan() -> None:
+            score, _ = await asyncio.to_thread(model.score, frames)
+            # أشد من فحص نهاية الجملة، حتى لا ينتبه لكلام يشبه اسمه
+            if score >= min(0.95, model.threshold + 0.25) and not self.woken and not self.segment_active and seg.in_speech:
+                self.woken = True
+                await self.interrupt()
+                await self.send("wake", sound=False)
+                await self.set_state("listening")
+        self.scan = self._spawn(scan())
 
     def _drop_speculative(self) -> None:
         if self.speculative:
@@ -176,10 +201,14 @@ class Session:
             self.segment_active = True
             await self._stop_audio()
         elif self.state in ("thinking", "speaking"):
-            self.segment_active = True
-            await self.interrupt()
+            # في وضع المحادثة يقاطعه أي كلام. وإلا فاسمه وحده يقاطعه (راجع _scan_for_name)،
+            # إلا إن كان المستخدم يكمل جملته نفسها قبل أن تُحوَّل إلى نص.
+            self.segment_active = self.s.chat_mode or bool(self.carry)
+            if self.segment_active:
+                await self.interrupt()
         else:
             self.segment_active = self.state == "listening"
+        self.woken, self.scan_at = False, 0
         if self.segment_active:
             await self.set_state("listening")
 
@@ -194,18 +223,41 @@ class Session:
         if self.pending:
             self._spawn(self._answer_pending(pcm, early))
         elif self.segment_active:
+            if self.turn_task and not self.turn_task.done():
+                await self.interrupt()
             self._start_turn(self._voice_turn(pcm, early, ended))
         else:
-            self._spawn(self._wake_check(pcm, early, ended))
+            self._spawn(self._wake_check(pcm, early, ended, self.woken))
 
     async def _transcribe(self, pcm: bytes, active: bool) -> str:
-        # التلميح يحسن كتابة الاسم، لكنه قد يختلق كلمة التفعيل من الضوضاء، فلا نرسله في وضع السكون
+        # التلميح يحسن كتابة الاسم، لكنه قد يختلقه، فلا نرسله حين نتأكد من أن الاسم قيل فعلًا
         prompt = f"{self.s.assistant_name}، جارفيس." if active else ""
         return await self.core.groq.transcribe(pcm, prompt, self.language)
 
-    async def _wake_check(self, pcm: bytes, early: asyncio.Task | None, ended: float) -> None:
+    async def _if_called(self, pcm: bytes) -> str | None:
+        """يحوّل الكلام إلى نص فقط إن سُمع الاسم على الجهاز. غير ذلك لا يغادر الصوت هذا الجهاز."""
+        model = self.core.wake_model
+        if not model:
+            return None
+        score, end = await asyncio.to_thread(model.score, pcm)
+        if score < model.threshold:
+            if score > 0.15:
+                log.info("كلام يشبه الاسم، ولم ألتفت له (%.2f)", score)
+            return None
+        # نرسل ما يبدأ من الاسم، لا ما قيل قبله؛ إلا إن جاء الاسم في آخر الجملة
+        if len(pcm) // 2 - end > 16000:
+            pcm = pcm[max(0, end - 22400) * 2:]
+        else:
+            pcm = pcm[-16000 * 2 * 8:]
+        text = await self._transcribe(pcm, False)
+        if text and not self.wake.match(text)[0] and score > 0.9:
+            text = await self._transcribe(pcm, True)  # أخطأ في إملاء الاسم: نعيد مع تلميح
+        log.info("سمعت الاسم (%.2f)", score)
+        return text
+
+    async def _wake_check(self, pcm: bytes, early: asyncio.Task | None, ended: float, woken: bool) -> None:
         try:
-            text = await (early or self._transcribe(pcm, False))
+            text = await (early or self._if_called(pcm))
         except asyncio.CancelledError:
             if early and early.cancelled():
                 return
@@ -214,16 +266,29 @@ class Session:
             log.warning("كلمة التفعيل: %s", e.message)
             if e.status in (401, 429):
                 await self.send("error", message=e.message)
+            if woken:
+                await self.set_state("idle")
             return
-        called, rest = self.wake.match(text)
+        called, rest = self.wake.match(text or "")
         if not called or self._is_own_voice(text):
-            return  # كلام ليس موجهًا إلينا: لا نعرضه ولا نحفظه
-        if self.state not in ("idle", "listening"):
+            # كلام ليس موجهًا إلينا: لا نعرضه ولا نحفظه
+            if woken and self.state == "listening" and not self.segmenter.in_speech:
+                await self.set_state("idle")
             return
+        if self.state in ("thinking", "speaking"):
+            await self.interrupt()
         if rest:
             self._start_turn(self._respond(rest, ended))
         else:
+            await self.send("wake", sound=True)  # تأكدنا من الاسم: "تفضل"
             await self.listen()
+
+    async def _after_reply(self) -> None:
+        """وضع المحادثة يبقيه مستمعًا بعد الرد؛ وإلا ينتظر اسمه."""
+        if self.s.chat_mode:
+            await self.listen()
+        else:
+            await self.set_state("idle")
 
     async def _voice_turn(self, pcm: bytes, early: asyncio.Task | None, ended: float) -> None:
         self.carry = pcm
@@ -299,7 +364,7 @@ class Session:
         await self.send("error", message=message)
         await self.set_state("error")
         await asyncio.sleep(1.5)
-        await self.listen()
+        await self._after_reply()
 
     async def interrupt(self, notify: bool = True) -> None:
         """يوقف الصوت أولًا، ثم يلغي التوليد الجاري."""
@@ -436,7 +501,7 @@ class Session:
         await self.send("response_end")
         await self._drain_speech()
         self._spawn(convo.compact(self.core.groq))
-        await self.listen()
+        await self._after_reply()
 
     async def _stream_reply(self, tools: list[dict] | None) -> list[ToolCall]:
         convo, splitter = self.core.conversation, SentenceSplitter()
@@ -516,5 +581,5 @@ class Session:
             self._say(text)
             await self.send("response_end")
             await self._drain_speech()
-            await self.listen()
+            await self._after_reply()
         self._start_turn(speak())

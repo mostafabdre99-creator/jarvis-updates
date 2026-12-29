@@ -14,34 +14,36 @@ async def test_text_turn_speaks_with_chosen_voice(make, mock):
     c = await (await make())()
     await c.send("text", text="كم الساعة؟")
     await c.wait("audio_end")
-    await c.wait("state", state="listening")
+    await c.wait("state", state="idle", since=3)
     assert c.text() == mock.default_reply
     assert mock.spoken == [mock.default_reply]
     assert mock.tts_requests[0]["reference_id"] == "voice-id"
-    assert mock.tts_headers[0]["model"] == "s2.1-pro"
+    assert mock.tts_headers[0]["model"] == "s3-pro-free"
     states = [e["state"] for e in c.events if e["type"] == "state"]
-    assert states == ["idle", "thinking", "speaking", "listening"]
+    assert states == ["idle", "thinking", "speaking", "idle"]
     chunks = [e for e in c.events if e["type"] == "audio_chunk"]
     assert [e["seq"] for e in chunks] == list(range(len(chunks)))
 
 
 async def test_wake_word_and_follow_up(make, mock, monkeypatch):
     monkeypatch.setattr(session_module, "FOLLOW_UP_SECONDS", 0.4)
-    connect = await make()
-    c = await connect()
-    mock.default_transcript = "كنت أتحدث مع صديقي"
+    c = await (await make(chat_mode=True))()
+    mock.name_heard = False
+    mock.default_transcript = "جارفيس، هذا كلام لم يكتشف الجهاز فيه الاسم"
     await c.say()
     await asyncio.sleep(0.4)
+    assert mock.stt_calls == 0      # لم يغادر أي صوت الجهاز
+    mock.name_heard = True
     assert not mock.chats and not [e for e in c.events if e["type"] == "transcript"]  # تجاهل الكلام غير الموجه إليه
     mock.default_transcript = "جارفيس، كم الساعة؟"
     await c.say()
-    await c.wait("transcript", text="كم الساعة؟")
-    await c.wait("state", state="listening")
-    mock.default_transcript = "وما تاريخ اليوم؟"   # متابعة دون كلمة تفعيل
+    await c.wait("audio_end")
+    await asyncio.sleep(0.05)
+    n = len(c.events)
+    mock.name_heard, mock.default_transcript = False, "وما تاريخ اليوم؟"   # متابعة دون كلمة تفعيل
     await c.say()
     await c.wait("transcript", text="وما تاريخ اليوم؟")
-    n = len(c.events)
-    await c.wait("state", state="listening", since=n)
+    await c.wait("audio_end", since=n)
     await c.wait("state", state="idle", since=n)
     assert "total_ms" in (await c.wait("metrics"))
 
@@ -49,7 +51,7 @@ async def test_wake_word_and_follow_up(make, mock, monkeypatch):
 async def test_barge_in_stops_audio_and_generation(make, mock):
     mock.token_delay, mock.audio_seconds = 0.03, 1.0
     mock.replies.append("هذه جملة أولى قصيرة. " + "وهذه جملة طويلة تتكرر كثيرًا. " * 30)
-    c = await (await make())()
+    c = await (await make(chat_mode=True))()
     await c.send("text", text="احك لي قصة")
     await c.wait("audio_chunk")
     mock.default_transcript, start = "توقف", time.monotonic()
@@ -81,7 +83,7 @@ async def test_speech_split_by_pause_is_not_lost(make, mock):
 
 async def test_own_echo_is_ignored(make, mock):
     mock.default_reply = "الطقس اليوم مشمس وجميل، سيدي."
-    c = await (await make())()
+    c = await (await make(chat_mode=True))()
     await c.send("text", text="الطقس؟")
     await c.wait("audio_end")
     await c.wait("state", state="listening")
@@ -206,3 +208,60 @@ async def test_voice_off_replies_in_text_only(make, mock):
     await c.send("text", text="مرحبا")
     await c.wait("response_end")
     assert not mock.spoken
+
+
+# ---------- الوضع الافتراضي: لا يستجيب إلا لاسمه ----------
+async def test_only_the_name_gets_a_response(make, mock):
+    c = await (await make())()
+    mock.default_transcript = "جارفيس، كم الساعة؟"
+    await c.say()
+    await c.wait("wake")
+    await c.wait("transcript", text="كم الساعة؟")
+    await c.wait("audio_end")
+    await asyncio.sleep(0.1)
+    assert [e for e in c.events if e["type"] == "state"][-1]["state"] == "idle"
+    mock.name_heard, calls = False, mock.stt_calls
+    mock.default_transcript = "وماذا عن الغد؟"
+    await c.say()                    # كلام بعد الرد دون الاسم
+    await asyncio.sleep(0.4)
+    assert mock.stt_calls == calls and len(mock.chats) == 1
+
+
+async def test_name_alone_then_command(make, mock):
+    c = await (await make())()
+    mock.default_transcript = "جارفيس"
+    await c.say()
+    await c.wait("wake")
+    await c.wait("state", state="listening")
+    await asyncio.sleep(0.3)
+    mock.name_heard, mock.default_transcript = False, "افتح يوتيوب"
+    await c.say()
+    await c.wait("transcript", text="افتح يوتيوب")
+
+
+async def test_other_voices_do_not_interrupt_but_the_name_does(make, mock):
+    mock.token_delay, mock.audio_seconds = 0.03, 1.0
+    mock.replies.append("هذه جملة أولى قصيرة. " + "وهذه جملة طويلة تتكرر كثيرًا. " * 30)
+    c = await (await make())()
+    await c.send("text", text="احك لي قصة")
+    await c.wait("audio_chunk")
+    mock.name_heard, mock.default_transcript = False, "التلفزيون يتكلم"
+    await c.say()
+    await asyncio.sleep(0.2)
+    assert c.events[-1]["type"] in ("audio_chunk", "response_delta") and mock.stt_calls == 0
+    mock.name_heard, mock.default_transcript, mark = True, "جارفيس توقف", len(c.events)
+    await c.say(24, 0)
+    await c.wait("wake", since=mark, timeout=1)       # توقف قبل أن ينهي جملته
+    await c.wait("stop_audio", since=mark)
+    await c.say(5, 22)
+    await c.wait("transcript", text="توقف")
+
+
+async def test_false_detection_does_nothing(make, mock):
+    c = await (await make())()
+    mock.default_transcript = "جارنا سافر أمس"
+    await c.say()
+    await c.wait("wake")
+    await asyncio.sleep(0.3)
+    assert [e for e in c.events if e["type"] == "state"][-1]["state"] == "idle"
+    assert not mock.chats and not [e for e in c.events if e["type"] == "transcript"]

@@ -4,8 +4,8 @@ const path = require('path');
 
 const FIELDS = {
   GROQ_API_KEY: { secret: true }, FISH_API_KEY: { secret: true }, FISH_VOICE_MODEL_ID: {},
-  FISH_TTS_MODEL: { def: 's2.1-pro' }, USER_TITLE: { def: 'سيدي' }, DEFAULT_CITY: { def: 'Alexandria' },
-  AUTO_LISTEN: { def: '0' },
+  FISH_TTS_MODEL: { def: 's3-pro-free' }, USER_TITLE: { def: 'سيدي' }, DEFAULT_CITY: { def: 'Alexandria' },
+  AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' },
 };
 
 function read(file) {
@@ -16,6 +16,12 @@ function read(file) {
     const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (m) out[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
   }
+  // الإصدار 1.2: صوت مجاني، وسماع دائم (صار الاسم يُكتشف على الجهاز). مرة واحدة فقط
+  if (text && out.SETTINGS_VERSION !== '2') {
+    if (out.FISH_TTS_MODEL === 's2.1-pro') delete out.FISH_TTS_MODEL;
+    delete out.AUTO_LISTEN;
+  }
+  out.SETTINGS_VERSION = '2';
   for (const [k, f] of Object.entries(FIELDS)) if (!(k in out) && f.def) out[k] = f.def;
   return out;
 }
@@ -48,4 +54,9 @@ function publicView(file) {
   return out;
 }
 
-module.exports = { FIELDS, read, write, publicView };
+// يثبّت الإعدادات المحدَّثة في الملف، لأن المحرك يقرؤه مباشرة
+function migrate(file) {
+  if (fs.existsSync(file) && !/SETTINGS_VERSION/.test(fs.readFileSync(file, 'utf8'))) write(file, {});
+}
+
+module.exports = { migrate, FIELDS, read, write, publicView };

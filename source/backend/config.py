@@ -25,11 +25,13 @@ class Settings:
     groq_stt_model: str = "whisper-large-v3-turbo"
     fish_api_key: str = field(default="", repr=False)
     fish_voice_id: str = ""
-    fish_tts_model: str = "s2.1-pro"
+    fish_tts_model: str = "s3-pro-free"
     assistant_name: str = "Jarvis"
     user_title: str = "سيدي"
     timezone: str = "Africa/Cairo"
     default_city: str = ""
+    wake_sensitivity: str = "normal"
+    chat_mode: bool = False   # متابعة الحديث ومقاطعته دون ذكر الاسم
     host: str = "127.0.0.1"
     port: int = 8000
     groq_base_url: str = "https://api.groq.com/openai/v1"
@@ -67,6 +69,8 @@ def load_settings(env_file: Path | None = None) -> Settings:
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
+        chat_mode=get("CHAT_MODE") == "1",
+        wake_sensitivity=get("WAKE_SENSITIVITY", "normal"),
         host=get("HOST", d.host),
         port=int(get("PORT", str(d.port))),
         groq_base_url=get("GROQ_BASE_URL", d.groq_base_url).rstrip("/"),

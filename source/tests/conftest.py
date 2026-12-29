@@ -36,6 +36,16 @@ async def serve(app, port):
     return server, task
 
 
+class FakeWake:
+    threshold = 0.5
+
+    def __init__(self, mock):
+        self.mock = mock
+
+    def score(self, pcm):
+        return (0.99, 8000) if self.mock.name_heard and len(pcm) > 20 * FRAME_BYTES else (0.0, 0)
+
+
 class Client:
     def __init__(self, ws):
         self.ws, self.events = ws, []
@@ -58,6 +68,7 @@ class Client:
     async def say(self, voiced=20, silent=22):
         for frame in [SPEECH] * voiced + [SILENCE] * silent:
             await self.ws.send(frame)
+            await asyncio.sleep(0.004)
 
     async def wait(self, type_, timeout=5, since=0, **match):
         end = time.monotonic() + timeout
@@ -91,6 +102,7 @@ async def make(mock, tmp_path, monkeypatch):
                    groq_base_url=f"http://127.0.0.1:{mport}/openai/v1", fish_base_url=f"http://127.0.0.1:{mport}",
                    db_path=tmp_path / "test.db", port=port)
         app = create_app(Settings(**{**cfg, **over}))
+        app.state.core.wake_model = FakeWake(mock)
         running.append(await serve(app, port))
 
         async def connect(mic=True, origin=None):

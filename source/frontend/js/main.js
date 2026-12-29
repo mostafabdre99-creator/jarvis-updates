@@ -31,7 +31,7 @@ else {
 function assistant() {
   const transcript = $('transcript'), response = $('response'), input = $('input'), toast = $('toast'), dialog = $('confirm');
   let state = 'idle', fresh = true, confirmId = null, toastTimer = 0, wantMic = false;
-  const HINT = 'انقر على الدائرة أو اضغط Ctrl+Space، ثم قل: جارفيس';
+  const HINT = query.has('listen') ? 'قل: جارفيس' : 'انقر على الدائرة أو اضغط Ctrl+Space، ثم قل: جارفيس';
 
   const notice = (text, ms = 7000) => {
     toast.textContent = text.replaceAll('.env', '\u2066.env\u2069'); toast.hidden = false; clearTimeout(toastTimer);
@@ -48,6 +48,7 @@ function assistant() {
     response_delta: (m) => { if (fresh) { response.textContent = ''; fresh = false; } response.append(m.text); response.scrollTop = response.scrollHeight; },
     tool_call: () => { if (response.textContent) response.append(' '); },
     tool_result: () => {},
+    wake: (m) => m.sound && audio.chime(),
     response_end: () => { fresh = true; },
     audio_chunk: (m) => audio.play(m.stream, m.data),
     audio_end: (m) => audio.end(m.stream),
@@ -92,7 +93,7 @@ function assistant() {
     effects.mic = true;
     $('z-mic').setAttribute('aria-pressed', 'true'); $('z-mic').setAttribute('aria-label', 'إيقاف الميكروفون');
     socket.send('mic', { enabled: true });
-    if (response.textContent === HINT) response.textContent = '';
+    if (response.textContent === HINT) response.textContent = 'قل: جارفيس';
     return true;
   }
 

@@ -20,6 +20,7 @@ from .fish_client import FishClient
 from .groq_client import GroqClient
 from .registry import Registry
 from .session import Session
+from .wake_model import load_wake_model
 
 log = logging.getLogger("jarvis")
 FRONTEND = ROOT / "frontend"
@@ -37,6 +38,11 @@ class Core:
         self.registry = Registry.discover()
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
+        self.wake_model = load_wake_model()
+        if self.wake_model and settings.wake_sensitivity == "high":
+            self.wake_model.threshold = 0.35
+        if not self.wake_model:
+            self.issues.append({"key": "WAKE", "message": "كاشف الاسم لا يعمل على هذا الجهاز. انقر على الدائرة كي أسمعك."})
         self.session: Session | None = None
         self._tts_off_until = 0.0
 

@@ -32,6 +32,7 @@ class Mock:
         self.stt_calls = 0
         self.stt_delay = 0.0
         self.key_status = 200
+        self.name_heard = True          # نتيجة كاشف الاسم المحلي البديل
         self.app = self._build()
 
     def _build(self) -> FastAPI:

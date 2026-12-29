@@ -54,6 +54,15 @@ export class Audio {
     s.onended = () => { this.sources.delete(s); this.check(); };
   }
 
+  chime() { // نغمتان قصيرتان: سمعت اسمي، تفضل
+    if (this.ctx?.state !== 'running') return;
+    [[620, 0], [930, 0.09]].forEach(([hz, at]) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.ctx.currentTime + at;
+      o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.2);
+      o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + 0.22);
+    });
+  }
+
   end(stream) { if (stream > this.stopped) { this.stream = stream; this.ended = true; this.check(); } }
   check() { if (this.ended && !this.sources.size) { this.ended = false; this.onDone(this.stream); } }
 

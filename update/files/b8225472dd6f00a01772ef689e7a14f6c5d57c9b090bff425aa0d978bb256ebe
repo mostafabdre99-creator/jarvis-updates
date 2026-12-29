@@ -1,0 +1,8 @@
+{
+  "name": "jarvis",
+  "productName": "Jarvis",
+  "version": "1.2.0",
+  "description": "Jarvis voice assistant",
+  "main": "boot.js",
+  "private": true
+}
