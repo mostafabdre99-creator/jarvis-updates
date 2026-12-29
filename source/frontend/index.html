@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S.</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage" dir="ltr">
+  <img id="base" alt="واجهة المساعد" draggable="false">
+  <canvas id="cut" class="layer" aria-hidden="true"></canvas>
+  <canvas id="fx" class="layer" aria-hidden="true"></canvas>
+  <div id="live" class="layer">
+    <p id="transcript" class="live" dir="auto"></p>
+    <div id="response" class="live" dir="auto" role="log" aria-live="polite"></div>
+    <input id="input" class="zone" type="text" dir="auto" autocomplete="off" maxlength="4000" aria-label="اكتب رسالة للمساعد">
+    <button id="z-orb" class="zone" type="button" aria-label="ابدأ الاستماع، أو أوقف الرد الجاري"></button>
+    <button id="z-mic" class="zone" type="button" aria-label="تشغيل الميكروفون" aria-pressed="false"></button>
+    <button id="z-voice" class="zone" type="button" aria-label="صوت المساعد" aria-pressed="true"></button>
+  </div>
+</main>
+<div id="toast" role="alert" dir="auto" hidden></div>
+<dialog id="confirm" aria-labelledby="confirm-text">
+  <p id="confirm-text" dir="auto"></p>
+  <div><button id="yes" type="button">أوافق</button><button id="no" type="button">إلغاء</button></div>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

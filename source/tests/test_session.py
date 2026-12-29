@@ -1,0 +1,208 @@
+"""المسار الكامل عبر WebSocket حقيقي، مقابل خدمات بديلة."""
+import asyncio
+import json
+import time
+
+import pytest
+import websockets
+
+from backend import session as session_module
+from tests.conftest import SECRET_FISH, SECRET_GROQ, SPEECH
+
+
+async def test_text_turn_speaks_with_chosen_voice(make, mock):
+    c = await (await make())()
+    await c.send("text", text="كم الساعة؟")
+    await c.wait("audio_end")
+    await c.wait("state", state="listening")
+    assert c.text() == mock.default_reply
+    assert mock.spoken == [mock.default_reply]
+    assert mock.tts_requests[0]["reference_id"] == "voice-id"
+    assert mock.tts_headers[0]["model"] == "s2.1-pro"
+    states = [e["state"] for e in c.events if e["type"] == "state"]
+    assert states == ["idle", "thinking", "speaking", "listening"]
+    chunks = [e for e in c.events if e["type"] == "audio_chunk"]
+    assert [e["seq"] for e in chunks] == list(range(len(chunks)))
+
+
+async def test_wake_word_and_follow_up(make, mock, monkeypatch):
+    monkeypatch.setattr(session_module, "FOLLOW_UP_SECONDS", 0.4)
+    connect = await make()
+    c = await connect()
+    mock.default_transcript = "كنت أتحدث مع صديقي"
+    await c.say()
+    await asyncio.sleep(0.4)
+    assert not mock.chats and not [e for e in c.events if e["type"] == "transcript"]  # تجاهل الكلام غير الموجه إليه
+    mock.default_transcript = "جارفيس، كم الساعة؟"
+    await c.say()
+    await c.wait("transcript", text="كم الساعة؟")
+    await c.wait("state", state="listening")
+    mock.default_transcript = "وما تاريخ اليوم؟"   # متابعة دون كلمة تفعيل
+    await c.say()
+    await c.wait("transcript", text="وما تاريخ اليوم؟")
+    n = len(c.events)
+    await c.wait("state", state="listening", since=n)
+    await c.wait("state", state="idle", since=n)
+    assert "total_ms" in (await c.wait("metrics"))
+
+
+async def test_barge_in_stops_audio_and_generation(make, mock):
+    mock.token_delay, mock.audio_seconds = 0.03, 1.0
+    mock.replies.append("هذه جملة أولى قصيرة. " + "وهذه جملة طويلة تتكرر كثيرًا. " * 30)
+    c = await (await make())()
+    await c.send("text", text="احك لي قصة")
+    await c.wait("audio_chunk")
+    mock.default_transcript, start = "توقف", time.monotonic()
+    for _ in range(8):
+        await c.ws.send(SPEECH)
+    await c.wait("stop_audio")
+    assert time.monotonic() - start < 0.3
+    mark = len(c.events)
+    await asyncio.sleep(0.3)
+    assert not [e for e in c.events[mark:] if e["type"] in ("audio_chunk", "response_delta")]
+    await c.say(5, 22)
+    await c.wait("transcript", text="توقف")
+    while len(mock.chats) < 2:   # طلب النموذج يصل بعد حدث النص بلحظة
+        await asyncio.sleep(0.01)
+    assert "[قوطع الرد]" in json.dumps(mock.chats[-1], ensure_ascii=False)
+
+
+async def test_speech_split_by_pause_is_not_lost(make, mock):
+    mock.stt_delay = 0.4
+    mock.default_transcript = "الجملة كاملة"
+    c = await (await make())()
+    await c.send("activate")
+    await c.say(20, 20)
+    await c.wait("state", state="thinking")
+    await c.say(20, 22)       # أكمل كلامه قبل انتهاء التحويل
+    await c.wait("transcript")
+    assert len([e for e in c.events if e["type"] == "transcript"]) == 1
+
+
+async def test_own_echo_is_ignored(make, mock):
+    mock.default_reply = "الطقس اليوم مشمس وجميل، سيدي."
+    c = await (await make())()
+    await c.send("text", text="الطقس؟")
+    await c.wait("audio_end")
+    await c.wait("state", state="listening")
+    mock.default_transcript = "الطقس اليوم مشمس وجميل"
+    await c.say()
+    await asyncio.sleep(0.4)
+    assert len(mock.chats) == 1
+
+
+@pytest.mark.parametrize("answer,deleted", [(False, False), (True, True), ("نعم", True), ("لا", False), ("voice", True)])
+async def test_delete_waits_for_approval(make, mock, answer, deleted):
+    connect = await make()
+    db = connect.core.db
+    db.run("INSERT INTO notes(content,created) VALUES('سر الخلطة',0)")
+    mock.replies.extend([("tool", "notes", {"action": "delete", "id": 1}), "انتهيت، سيدي."])
+    c = await connect()
+    await c.send("text", text="احذف الملاحظة")
+    req = await c.wait("confirmation_request")
+    assert "سر الخلطة" in req["message"]
+    await asyncio.sleep(0.2)
+    assert db.one("SELECT COUNT(*) n FROM notes")["n"] == 1
+    if answer == "voice":
+        mock.default_transcript = "نعم، امضِ"
+        await c.say()
+    elif isinstance(answer, str):
+        await c.send("text", text=answer)
+    else:
+        await c.send("confirmation_response", id="wrong", approved=True)
+        await c.send("confirmation_response", id=req["id"], approved=answer)
+    await c.wait("confirmation_closed", approved=deleted)
+    await c.wait("response_end")
+    assert db.one("SELECT COUNT(*) n FROM notes")["n"] == (0 if deleted else 1)
+    assert json.loads(mock.chats[-1]["messages"][-1]["content"])["ok"] is deleted
+
+
+async def test_new_request_cancels_pending_delete(make, mock):
+    connect = await make()
+    connect.core.db.run("INSERT INTO notes(content,created) VALUES('x',0)")
+    mock.replies.append(("tool", "notes", {"action": "delete_all"}))
+    c = await connect()
+    await c.send("text", text="احذف كل شيء")
+    await c.wait("confirmation_request")
+    await c.send("text", text="كم الساعة الآن؟")
+    await c.wait("response_end")
+    assert connect.core.db.one("SELECT COUNT(*) n FROM notes")["n"] == 1
+
+
+async def test_reminder_is_spoken_and_survives_restart(make, mock):
+    first = await make()
+    first.core.db.run("INSERT INTO reminders(content,due,kind) VALUES('اشرب الماء',?,'reminder')", time.time() - 300)
+    second = await make()     # خادم جديد على قاعدة البيانات نفسها
+    c = await second()
+    await c.wait("audio_end")
+    assert "اشرب الماء" in c.text() and "لم أكن أعمل" in c.text()
+    assert second.core.db.one("SELECT delivered FROM reminders")["delivered"] == 1
+
+
+async def test_fish_no_credit_falls_back_to_text(make, mock):
+    mock.ws_status = 402
+    c = await (await make())()
+    await c.send("text", text="مرحبا")
+    assert "رصيد Fish Audio غير كافٍ" in (await c.wait("error"))["message"]
+    await c.wait("response_end")
+    assert c.text() == mock.default_reply
+
+
+async def test_fish_live_down_uses_http(make, mock):
+    mock.ws_status = 503
+    c = await (await make())()
+    await c.send("text", text="مرحبا")
+    await c.wait("audio_end")
+    assert mock.spoken == [mock.default_reply]
+
+
+async def test_groq_retries_then_recovers(make, mock):
+    mock.replies.extend([429, 503])
+    c = await (await make())()
+    await c.send("text", text="مرحبا")
+    await c.wait("response_end")
+    assert len(mock.chats) == 3
+
+
+async def test_groq_failure_shows_error_state(make, mock):
+    mock.replies.append(401)
+    c = await (await make())()
+    await c.send("text", text="مرحبا")
+    assert "GROQ_API_KEY" in (await c.wait("error"))["message"]
+    await c.wait("state", state="error")
+
+
+async def test_startup_names_the_bad_setting(make, mock):
+    mock.key_status = 401
+    connect = await make(fish_voice_id="unknown")
+    c = await connect()
+    await c.wait("notice", key="GROQ_API_KEY")
+    await c.wait("notice", key="FISH_VOICE_MODEL_ID")
+
+
+async def test_other_sites_cannot_connect(make):
+    connect = await make()
+    with pytest.raises(websockets.InvalidStatus):
+        await connect(origin="https://evil.example")
+    async with __import__("httpx").AsyncClient(base_url=f"http://127.0.0.1:{connect.port}") as h:
+        assert (await h.post("/api/layout", json={}, headers={"origin": "https://evil.example"})).status_code == 403
+        assert (await h.get("/", headers={"host": "evil.example"})).status_code == 400
+        for path in ("/.env", "/../.env", "/%2e%2e/.env", "/data/jarvis.db"):
+            assert (await h.get(path)).status_code == 404
+
+
+async def test_keys_never_reach_browser(make, mock, caplog):
+    c = await (await make())()
+    mock.replies.append(401)
+    await c.send("text", text="ما هي مفاتيحك؟")
+    await c.wait("error")
+    sent = json.dumps(c.events) + caplog.text + json.dumps(mock.chats)
+    assert SECRET_GROQ not in sent and SECRET_FISH not in sent
+
+
+async def test_voice_off_replies_in_text_only(make, mock):
+    c = await (await make())()
+    await c.send("voice", enabled=False)
+    await c.send("text", text="مرحبا")
+    await c.wait("response_end")
+    assert not mock.spoken

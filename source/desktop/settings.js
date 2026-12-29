@@ -1,0 +1,40 @@
+const $ = (id) => document.getElementById(id);
+const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY'];
+
+window.jarvis.get().then((v) => {
+  for (const id of TEXT) {
+    if (typeof v[id] === 'boolean') { if (v[id]) $(id).placeholder = 'محفوظ. اتركه فارغًا للإبقاء عليه'; continue; }
+    if (id === 'FISH_TTS_MODEL' && ![...$(id).options].some((o) => o.value === v[id])) $(id).add(new Option(v[id], v[id]));
+    $(id).value = v[id];
+  }
+  $('AUTO_LISTEN').checked = v.AUTO_LISTEN === '1';
+  const missing = [['GROQ_API_KEY', 'مفتاح Groq'], ['FISH_API_KEY', 'مفتاح Fish Audio'], ['FISH_VOICE_MODEL_ID', 'الصوت']];
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const empty = missing.find(([id]) => !v[id] && !$(id).value.trim());
+    if (empty && !$('msg').dataset.warned) {
+      $('msg').textContent = `${empty[1]} غير موجود. اضغط حفظ مرة أخرى للمتابعة بدونه.`;
+      $('msg').dataset.warned = '1'; $(empty[0]).focus();
+      return;
+    }
+    $('save').disabled = true; $('msg').textContent = 'جارٍ التشغيل…';
+    const values = Object.fromEntries(TEXT.map((id) => [id, $(id).value]));
+    values.AUTO_LISTEN = $('AUTO_LISTEN').checked ? '1' : '0';
+    await window.jarvis.save(values);
+  });
+});
+
+// ---------- زر التحديث ----------
+const show = (d) => {
+  if (!d) return;
+  $('ustatus').textContent = d.error || d.text || `جارٍ التنزيل ${Math.round(d.progress * 100)}%`;
+  $('update').disabled = !d.error && !d.idle;
+};
+window.jarvis.version().then((v) => { $('ustatus').textContent = `النسخة ${v}`; });
+window.jarvis.onUpdate(show);
+$('update').addEventListener('click', async () => {
+  show({ text: 'جارٍ البحث عن تحديث…' });
+  const r = await window.jarvis.update();
+  show(r && r.text?.startsWith('عندك') ? { ...r, idle: true } : r);
+});

@@ -1,0 +1,520 @@
+"""جلسة صوتية واحدة: تربط الميكروفون وSTT وLLM والأدوات وTTS والواجهة."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import time
+import uuid
+from datetime import datetime
+
+from fastapi import WebSocket
+
+from .errors import ServiceError
+from .fish_client import SAMPLE_RATE, SpeechStream
+from .groq_client import ToolCall
+from .registry import ToolContext
+from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, parse_yes_no
+from .vad import Segmenter, load_vad
+
+log = logging.getLogger("jarvis.session")
+
+FOLLOW_UP_SECONDS = 8.0
+CONFIRM_TIMEOUT = 60.0
+MAX_TOOL_ROUNDS = 6
+
+
+class Session:
+    def __init__(self, ws: WebSocket, core):
+        self.ws, self.core, self.s = ws, core, core.settings
+        self.state = "idle"
+        self.closed = False
+        self.voice_on = True
+        self.mic_on = False
+        self.segmenter = Segmenter(load_vad())
+        self.wake = WakeWord(self.s.assistant_name)
+        self.turn_task: asyncio.Task | None = None
+        self.turn = 0
+        self.window_task: asyncio.Task | None = None
+        self.speculative: asyncio.Task | None = None
+        self.segment_active = False
+        self._assistant_with_calls: dict = {}
+        self.carry = b""              # كلام قوطع قبل تحويله إلى نص؛ يُضم إلى ما بعده
+        self.tts: SpeechStream | None = None
+        self.stream = 0               # رقم مسار الصوت؛ الواجهة تتجاهل المسارات الملغاة
+        self.playback: dict[int, asyncio.Event] = {}
+        self.audio_ms = 0.0
+        self.pending: tuple[str, asyncio.Future] | None = None
+        self.spoken = ""              # آخر ما قاله المساعد، لكشف الصدى
+        self.spoken_at = 0.0
+        self.language = "ar"
+        self.timing: dict[str, float] = {}
+        self.background: set[asyncio.Task] = set()
+        self._tts_notice = False
+        self._send_lock = asyncio.Lock()
+
+    # ---------- الإرسال ----------
+    async def send(self, type_: str, **data) -> None:
+        if self.closed:
+            return
+        try:
+            async with self._send_lock:
+                await self.ws.send_text(json.dumps({"type": type_, **data}, ensure_ascii=False))
+        except Exception:
+            self.closed = True
+
+    async def set_state(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            await self.send("state", state=state)
+
+    def _spawn(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self.background.add(task)
+
+        def done(t: asyncio.Task) -> None:
+            self.background.discard(t)
+            if not t.cancelled() and t.exception():
+                log.error("خطأ في مهمة خلفية", exc_info=t.exception())
+        task.add_done_callback(done)
+        return task
+
+    # ---------- دورة الحياة ----------
+    async def open(self) -> None:
+        await self.send("hello", name=self.s.assistant_name, sample_rate=SAMPLE_RATE)
+        await self.send("state", state=self.state)
+        for issue in self.core.issues:
+            await self.send("notice", **issue)
+
+    async def close(self) -> None:
+        self.closed = True
+        self._resolve(False)
+        await self.interrupt(notify=False)
+        self._cancel_window()
+        for task in list(self.background):
+            task.cancel()
+
+    # ---------- الرسائل الواردة ----------
+    async def on_message(self, msg: dict) -> None:
+        kind = msg.get("type")
+        if kind == "text":
+            text = str(msg.get("text", "")).strip()[:4000]
+            if text:
+                await self._submit_text(text)
+        elif kind == "activate":
+            self.carry = b""
+            await self.interrupt()
+            await self.listen()
+        elif kind == "stop":
+            self.carry = b""
+            self._resolve(False)
+            await self.interrupt()
+            self._cancel_window()
+            await self.set_state("idle")
+        elif kind == "confirmation_response":
+            if self.pending and msg.get("id") == self.pending[0]:
+                self._resolve(msg.get("approved") is True)
+        elif kind == "playback_done":
+            if ev := self.playback.get(msg.get("stream")):
+                ev.set()
+        elif kind == "voice":
+            self.voice_on = bool(msg.get("enabled"))
+            if not self.voice_on:
+                await self._stop_audio()
+        elif kind == "mic":
+            self.mic_on = msg.get("enabled") is True
+            if self.mic_on:
+                return
+            self.carry = b""
+            self.segmenter.reset()
+            self._drop_speculative()
+            if self.state == "listening" and not self.pending:
+                self._cancel_window()
+                await self.set_state("idle")
+
+    async def _submit_text(self, text: str) -> None:
+        if self.pending:
+            answer = parse_yes_no(text)
+            await self.send("transcript", text=text)
+            if answer is not None:
+                self._resolve(answer)
+                return
+            self._resolve(False)
+        self.carry = b""
+        await self.interrupt()
+        self._start_turn(self._respond(text, time.perf_counter()))
+
+    # ---------- الصوت ----------
+    async def on_audio(self, data: bytes) -> None:
+        strict = self.pending is not None or self.state in ("speaking", "thinking")
+        for kind, pcm in self.segmenter.push(data, strict):
+            if kind == "start":
+                await self._speech_started()
+            elif kind == "pause":
+                self._drop_speculative()
+                if not self.carry:
+                    self.speculative = asyncio.create_task(self._transcribe(pcm, self.segment_active))
+                    self.speculative.add_done_callback(lambda t: t.cancelled() or t.exception())
+            elif kind == "resume":
+                self._drop_speculative()
+            elif kind == "drop":
+                self._drop_speculative()
+                if self.segment_active and not self.pending:
+                    await self.listen()
+            elif kind == "end":
+                await self._speech_ended(pcm)
+
+    def _drop_speculative(self) -> None:
+        if self.speculative:
+            self.speculative.cancel()
+            self.speculative = None
+
+    async def _speech_started(self) -> None:
+        self._cancel_window()
+        if self.pending:
+            self.segment_active = True
+            await self._stop_audio()
+        elif self.state in ("thinking", "speaking"):
+            self.segment_active = True
+            await self.interrupt()
+        else:
+            self.segment_active = self.state == "listening"
+        if self.segment_active:
+            await self.set_state("listening")
+
+    async def _speech_ended(self, pcm: bytes) -> None:
+        ended = time.perf_counter() - self.segmenter.last_silence_ms / 1000
+        early, self.speculative = self.speculative, None
+        if self.carry:
+            pcm, self.carry = (self.carry + pcm)[-960_000:], b""
+            if early:
+                early.cancel()
+                early = None
+        if self.pending:
+            self._spawn(self._answer_pending(pcm, early))
+        elif self.segment_active:
+            self._start_turn(self._voice_turn(pcm, early, ended))
+        else:
+            self._spawn(self._wake_check(pcm, early, ended))
+
+    async def _transcribe(self, pcm: bytes, active: bool) -> str:
+        # التلميح يحسن كتابة الاسم، لكنه قد يختلق كلمة التفعيل من الضوضاء، فلا نرسله في وضع السكون
+        prompt = f"{self.s.assistant_name}، جارفيس." if active else ""
+        return await self.core.groq.transcribe(pcm, prompt, self.language)
+
+    async def _wake_check(self, pcm: bytes, early: asyncio.Task | None, ended: float) -> None:
+        try:
+            text = await (early or self._transcribe(pcm, False))
+        except asyncio.CancelledError:
+            if early and early.cancelled():
+                return
+            raise
+        except ServiceError as e:
+            log.warning("كلمة التفعيل: %s", e.message)
+            if e.status in (401, 429):
+                await self.send("error", message=e.message)
+            return
+        called, rest = self.wake.match(text)
+        if not called or self._is_own_voice(text):
+            return  # كلام ليس موجهًا إلينا: لا نعرضه ولا نحفظه
+        if self.state not in ("idle", "listening"):
+            return
+        if rest:
+            self._start_turn(self._respond(rest, ended))
+        else:
+            await self.listen()
+
+    async def _voice_turn(self, pcm: bytes, early: asyncio.Task | None, ended: float) -> None:
+        self.carry = pcm
+        await self.set_state("thinking")
+        try:
+            text = await (early or self._transcribe(pcm, True))
+        finally:
+            if early and not early.done():
+                early.cancel()
+        self.carry = b""
+        if not text or self._is_own_voice(text):
+            await self.listen()
+            return
+        called, rest = self.wake.match(text)
+        if called and not rest:
+            await self.listen()
+            return
+        await self._respond(rest if called else text, ended)
+
+    async def _answer_pending(self, pcm: bytes, early: asyncio.Task | None) -> None:
+        text = await (early or self._transcribe(pcm, True))
+        if not text or not self.pending or self._is_own_voice(text):
+            return
+        await self._submit_text(text)
+
+    def _is_own_voice(self, text: str) -> bool:
+        return time.monotonic() - self.spoken_at < 12 and is_echo(text, self.spoken)
+
+    # ---------- نافذة المتابعة ----------
+    async def listen(self) -> None:
+        """يستمع 8 ثوانٍ دون حاجة لكلمة التفعيل، ثم يعود إلى السكون."""
+        self._cancel_window()
+        if not self.mic_on:
+            await self.set_state("idle")
+            return
+        await self.set_state("listening")
+
+        async def expire() -> None:
+            await asyncio.sleep(FOLLOW_UP_SECONDS)
+            if self.state == "listening" and not self.segmenter.in_speech:
+                await self.set_state("idle")
+        self.window_task = asyncio.create_task(expire())
+
+    def _cancel_window(self) -> None:
+        if self.window_task:
+            self.window_task.cancel()
+            self.window_task = None
+
+    # ---------- تشغيل الدور ومقاطعته ----------
+    def _start_turn(self, coro) -> None:
+        self._cancel_window()
+        self.turn += 1
+        self.turn_task = asyncio.create_task(self._guard(coro))
+
+    async def _guard(self, coro) -> None:
+        try:
+            await coro
+        except asyncio.CancelledError:
+            raise
+        except ServiceError as e:
+            log.warning("%s: %s", e.service, e.message)
+            await self._fail(e.message)
+        except Exception:
+            log.exception("خطأ غير متوقع أثناء الدور")
+            await self._fail("حدث خطأ داخلي. التفاصيل في سجل الخادم.")
+        finally:
+            if self.tts:
+                await self.tts.cancel()
+                self.tts = None
+
+    async def _fail(self, message: str) -> None:
+        self.carry = b""
+        await self.send("error", message=message)
+        await self.set_state("error")
+        await asyncio.sleep(1.5)
+        await self.listen()
+
+    async def interrupt(self, notify: bool = True) -> None:
+        """يوقف الصوت أولًا، ثم يلغي التوليد الجاري."""
+        self._resolve(False)
+        if notify:
+            await self._stop_audio()
+        task, self.turn_task = self.turn_task, None
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _stop_audio(self) -> None:
+        """إيقاف الصوت الحالي نهائيًا، دون المساس ببقية الدور."""
+        if self.stream:
+            await self.send("stop_audio", stream=self.stream)
+            if ev := self.playback.get(self.stream):
+                ev.set()
+        if self.tts:
+            tts, self.tts = self.tts, None
+            await tts.cancel()
+
+    # ---------- الكلام ----------
+    def _open_tts(self) -> None:
+        if self.tts or not self.voice_on or not self.core.tts_ready:
+            return
+        self.stream += 1
+        stream, seq = self.stream, 0
+        self.playback = {stream: asyncio.Event()}
+        self.audio_ms = 0.0
+
+        async def on_audio(pcm: bytes) -> None:
+            nonlocal seq
+            if stream != self.stream:
+                return
+            if seq == 0:
+                self.timing.setdefault("audio", time.perf_counter())
+                if not self.pending:
+                    await self.set_state("speaking")
+                self._report_timing()
+            self.audio_ms += len(pcm) / 2 / SAMPLE_RATE * 1000
+            await self.send("audio_chunk", stream=stream, seq=seq, data=base64.b64encode(pcm).decode())
+            seq += 1
+        self.tts = SpeechStream(self.core.fish, on_audio)
+
+    def _say(self, sentence: str) -> None:
+        self._open_tts()
+        self.spoken = (self.spoken + " " + sentence)[-1500:]
+        self.spoken_at = time.monotonic()
+        if self.tts:
+            self.timing.setdefault("sentence", time.perf_counter())
+            self.tts.say(sentence)
+
+    async def _drain_speech(self) -> None:
+        """ينتظر انتهاء التوليد ثم انتهاء التشغيل الفعلي في المتصفح."""
+        tts, stream = self.tts, self.stream
+        if not tts:
+            return
+        await tts.finish()
+        if tts.error:
+            await self._tts_failed(tts.error)
+        if tts.got_audio:
+            await self.send("audio_end", stream=stream)
+            try:
+                await asyncio.wait_for(self.playback[stream].wait(), self.audio_ms / 1000 + 5)
+            except asyncio.TimeoutError:
+                pass
+            self.spoken_at = time.monotonic()
+        if self.tts is tts:
+            self.tts = None
+
+    async def _tts_failed(self, e: ServiceError) -> None:
+        if e.status in (401, 402, 403):
+            self.core.disable_tts(60)
+        if not self._tts_notice or e.status == 402:
+            await self.send("error", message=f"{e.message} سأكمل الرد نصًا.")
+            self._tts_notice = True
+
+    def _report_timing(self) -> None:
+        t = self.timing
+        if "ended" not in t or t.get("reported"):
+            return
+        t["reported"] = 1
+        ms = lambda a, b: round((t[b] - t[a]) * 1000) if a in t and b in t else None
+        data = {"stt_ms": ms("ended", "text"), "llm_first_token_ms": ms("text", "token"),
+                "first_sentence_ms": ms("token", "sentence"), "tts_first_audio_ms": ms("sentence", "audio"),
+                "total_ms": ms("ended", "audio")}
+        log.info("الزمن: %s", " | ".join(f"{k}={v}" for k, v in data.items()))
+        self._spawn(self.send("metrics", **data))
+
+    # ---------- الموافقة ----------
+    def _resolve(self, approved: bool) -> None:
+        if self.pending and not self.pending[1].done():
+            self.pending[1].set_result(approved)
+
+    async def _confirm(self, question: str) -> bool:
+        cid = uuid.uuid4().hex
+        future = asyncio.get_running_loop().create_future()
+        self.pending = (cid, future)
+        approved = False
+        try:
+            await self.send("confirmation_request", id=cid, message=question, timeout=CONFIRM_TIMEOUT)
+            self._say(question)
+            if self.tts:
+                self.tts.end()
+            await self.set_state("listening")
+            approved = await asyncio.wait_for(future, CONFIRM_TIMEOUT)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            self.pending = None
+            await self.send("confirmation_closed", id=cid, approved=approved)
+        await self._stop_audio()
+        await self.set_state("thinking")
+        return approved
+
+    # ---------- الرد ----------
+    async def _respond(self, text: str, ended: float) -> None:
+        convo = self.core.conversation
+        self.timing = {"ended": ended, "text": time.perf_counter()}
+        self.spoken = ""
+        self.language = "ar" if is_arabic(text) else "en"
+        await self.set_state("thinking")
+        await self.send("transcript", text=text)
+        convo.messages.append({"role": "user", "content": text})
+        self._open_tts()  # نفتح اتصال الصوت بالتوازي مع التفكير لتوفير زمن المصافحة
+
+        ctx = ToolContext(self.s, self.core.db, self.core.http, self._confirm, convo.reset)
+        for round_ in range(MAX_TOOL_ROUNDS):
+            tools = self.core.registry.schemas() if round_ < MAX_TOOL_ROUNDS - 1 else None
+            calls = await self._stream_reply(tools)
+            if not calls:
+                break
+            await self._run_tools(calls, ctx)
+        await self.send("response_end")
+        await self._drain_speech()
+        self._spawn(convo.compact(self.core.groq))
+        await self.listen()
+
+    async def _stream_reply(self, tools: list[dict] | None) -> list[ToolCall]:
+        convo, splitter = self.core.conversation, SentenceSplitter()
+        epoch, reply, calls = convo.epoch, "", []
+        done = False
+        try:
+            for attempt in range(2):
+                try:
+                    async for ev in self.core.groq.chat(convo.build(), tools):
+                        if ev.text:
+                            self.timing.setdefault("token", time.perf_counter())
+                            reply += ev.text
+                            await self.send("response_delta", text=ev.text)
+                            for sentence in splitter.feed(ev.text):
+                                self._say(sentence)
+                        calls = ev.tool_calls or calls
+                    break
+                except ServiceError as e:
+                    # النموذج يخطئ أحيانًا في صياغة استدعاء الأداة (400)، فنعيد مرة إن لم يظهر شيء بعد
+                    if e.status != 400 or reply or attempt:
+                        raise
+            for sentence in splitter.flush():
+                self._say(sentence)
+            done = True
+        finally:
+            # عند المقاطعة نحفظ ما قيل فعلًا حتى يبقى السياق صحيحًا
+            if epoch == convo.epoch and not calls and reply.strip():
+                convo.messages.append({"role": "assistant", "content": reply.strip() + ("" if done else " [قوطع الرد]")})
+        if calls:
+            for i, c in enumerate(calls):
+                c.id = c.id or f"call_{uuid.uuid4().hex[:8]}_{i}"
+            self._assistant_with_calls = {"role": "assistant", "content": reply, "tool_calls": [
+                {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments or "{}"}} for c in calls]}
+        elif not reply.strip():
+            raise ServiceError("Groq", "وصل رد فارغ من Groq. أعد المحاولة.")
+        return calls
+
+    async def _run_tools(self, calls: list[ToolCall], ctx: ToolContext) -> None:
+        convo = self.core.conversation
+        results: dict[str, dict] = {}
+        try:
+            for c in calls:
+                await self.send("tool_call", id=c.id, name=c.name)
+                results[c.id] = await self.core.registry.execute(c.name, c.arguments, ctx)
+                log.info("أداة %s: %s", c.name, "نجحت" if results[c.id]["ok"] else results[c.id].get("error"))
+                await self.send("tool_result", id=c.id, name=c.name, ok=results[c.id]["ok"])
+        finally:
+            # السجل يبقى متسقًا حتى لو قوطعنا بين أداتين
+            convo.messages.append(self._assistant_with_calls)
+            for c in calls:
+                result = results.get(c.id, {"ok": False, "error": "قوطع قبل التأكد من اكتماله."})
+                convo.messages.append({"role": "tool", "tool_call_id": c.id, "name": c.name,
+                                       "content": json.dumps(result, ensure_ascii=False)[:6000]})
+
+    # ---------- التذكيرات ----------
+    def available(self) -> bool:
+        busy = self.turn_task and not self.turn_task.done()
+        return not (self.closed or busy or self.pending or self.segmenter.in_speech) and self.state in ("idle", "listening")
+
+    async def announce(self, reminder: dict) -> None:
+        late = time.time() - reminder["due"] > 90
+        when = datetime.fromtimestamp(reminder["due"], self.s.tz)
+        if is_arabic(reminder["content"]):
+            text = f"{self.s.user_title}، تذكير: {reminder['content']}."
+            if late:
+                text += f" كان موعده {when:%H:%M}، ولم أكن أعمل حينها."
+        else:
+            text = f"Sir, a reminder: {reminder['content']}."
+            if late:
+                text += f" It was due at {when:%H:%M}, while I was offline."
+
+        async def speak() -> None:
+            self.timing, self.spoken = {}, ""
+            await self.send("response_start")
+            await self.send("response_delta", text=text)
+            self.core.conversation.messages.append({"role": "assistant", "content": text})
+            self._say(text)
+            await self.send("response_end")
+            await self._drain_speech()
+            await self.listen()
+        self._start_turn(speak())

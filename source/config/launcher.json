@@ -1,0 +1,23 @@
+{
+  "sites": {
+    "youtube": {"url": "https://www.youtube.com", "search": "https://www.youtube.com/results?search_query={q}"},
+    "google": {"url": "https://www.google.com", "search": "https://www.google.com/search?q={q}"},
+    "gmail": {"url": "https://mail.google.com"},
+    "github": {"url": "https://github.com", "search": "https://github.com/search?q={q}"},
+    "whatsapp": {"url": "https://web.whatsapp.com"},
+    "maps": {"url": "https://www.google.com/maps", "search": "https://www.google.com/maps/search/{q}"},
+    "wikipedia": {"url": "https://ar.wikipedia.org", "search": "https://ar.wikipedia.org/w/index.php?search={q}"},
+    "claude": {"url": "https://claude.ai"}
+  },
+  "apps": {
+    "notepad": {"win32": "notepad.exe", "darwin": ["open", "-a", "TextEdit"], "linux": ["gedit"]},
+    "calculator": {"win32": "calc.exe", "darwin": ["open", "-a", "Calculator"], "linux": ["gnome-calculator"]},
+    "files": {"win32": "explorer.exe", "darwin": ["open", "."], "linux": ["xdg-open", "."]},
+    "paint": {"win32": "mspaint.exe"},
+    "chrome": {"win32": "chrome.exe", "darwin": ["open", "-a", "Google Chrome"], "linux": ["google-chrome"]},
+    "edge": {"win32": "msedge.exe"},
+    "settings": {"win32": "ms-settings:", "darwin": ["open", "-a", "System Settings"]},
+    "task manager": {"win32": "taskmgr.exe", "darwin": ["open", "-a", "Activity Monitor"]},
+    "spotify": {"win32": "spotify:", "darwin": ["open", "-a", "Spotify"], "linux": ["spotify"]}
+  }
+}
