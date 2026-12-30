@@ -1,5 +1,6 @@
 """البحث في أسماء الملفات والمجلدات على كل الأقراص، وفتح نتيجة برقمها."""
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -62,6 +63,47 @@ def find_files(ctx, query="", kind=None, from_date="", to_date="", open=False):
         open_path(Path(found[0]["path"]))
         return {"opened": found[0]["name"]}
     return {"list": shown}
+
+
+FOLDERS = {"desktop": "سطح المكتب", "documents": "المستندات", "downloads": "التنزيلات", "pictures": "الصور", "videos": "الفيديو", "music": "الموسيقى"}
+
+
+def user_folder(name):
+    """مكان المجلد الحقيقي، حتى لو نقله OneDrive أو المستخدم."""
+    if sys.platform == "win32":
+        import winreg
+        value = {"desktop": "Desktop", "documents": "Personal", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+                 "pictures": "My Pictures", "videos": "My Video", "music": "My Music"}[name]
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+                return Path(os.path.expandvars(winreg.QueryValueEx(k, value)[0]))
+        except OSError:
+            pass
+    return Path.home() / name.capitalize()
+
+
+def _move_question(ctx, a):
+    return f"سأنقل {_item(a['number']).label} إلى {FOLDERS[a['folder']]}. هل أمضي؟"
+
+
+@tool("move_file", "Move item N from the last file list into one of the user's folders.",
+      {"number": {"type": "integer"}, "folder": {"type": "string", "enum": list(FOLDERS)}}, ["number", "folder"], confirm=_move_question, timeout=120,
+      say=lambda a, r, ar: f"نقلته إلى {FOLDERS[a['folder']]}." if ar else f"Moved it to {a['folder']}.")
+def move_file(ctx, number, folder):
+    x = _item(number)
+    if x.kind != "file":
+        raise ToolError("هذا ليس ملفًا.")
+    source, target = Path(x.target), user_folder(folder) / Path(x.target).name
+    if not source.exists():
+        raise ToolError("الملف لم يعد في مكانه.")
+    if target.exists():
+        raise ToolError("يوجد ملف بنفس الاسم هناك، فلم أنقله.")
+    try:
+        shutil.move(source, target)
+    except OSError:
+        raise ToolError("لم أستطع نقله. قد يكون مفتوحًا في برنامج آخر.")
+    x.target = str(target)
+    return {"moved": x.label, "to": folder}
 
 
 def _item(number):

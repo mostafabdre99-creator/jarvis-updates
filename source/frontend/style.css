@@ -25,6 +25,9 @@ body.static .layer { display: none; }
 #input { cursor: text; color: #e6e7ec; caret-color: rgb(var(--ink)); font: inherit; font-size: max(12px, calc(15 * var(--u))); padding: 0 calc(4 * var(--u)); }
 #input:focus-visible { box-shadow: none; }
 
+#cam { position: fixed; left: 24px; bottom: 24px; width: clamp(150px, 15vw, 260px); aspect-ratio: 16 / 9; object-fit: cover; transform: scaleX(-1);
+  border: 1px solid rgb(var(--ink) / .7); border-radius: 10px; background: #0b0f18; }
+#response ul { list-style: none; padding: 0; font-size: .85em; }
 #toast { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); max-width: min(560px, 90vw); padding: 12px 18px;
   background: #1c1512; border: 1px solid rgb(var(--warn) / .6); border-radius: 10px; font-size: 15px; line-height: 1.6; text-align: center; }
 #confirm { margin: auto; width: min(440px, 90vw); padding: 24px; color: inherit; background: #171a24; border: 1px solid rgb(var(--ink) / .6); border-radius: 14px; }

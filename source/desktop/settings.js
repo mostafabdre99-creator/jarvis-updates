@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'BRIEF_TIME', 'SPEECH_LANGUAGE'];
+const TEXT = ['GROQ_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'CUSTOM_BASE_URL', 'CUSTOM_API_KEY', 'CUSTOM_MODEL', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'BRIEF_TIME'];
 
 window.jarvis.get().then((v) => {
   for (const id of TEXT) {
@@ -7,7 +7,7 @@ window.jarvis.get().then((v) => {
     if (id === 'FISH_TTS_MODEL' && ![...$(id).options].some((o) => o.value === v[id])) $(id).add(new Option(v[id], v[id]));
     $(id).value = v[id];
   }
-  for (const id of ['AUTO_LISTEN', 'CHAT_MODE']) $(id).checked = v[id] === '1';
+  for (const id of ['AUTO_LISTEN', 'CHAT_MODE', 'BACKUP_VOICE']) $(id).checked = v[id] === '1';
   const saved = v.GROQ_API_KEY && v.FISH_API_KEY;
   $('keys').open = !saved; $('kstate').textContent = saved ? '(محفوظة)' : '';
   const missing = [['GROQ_API_KEY', 'مفتاح Groq'], ['FISH_API_KEY', 'مفتاح Fish Audio'], ['FISH_VOICE_MODEL_ID', 'الصوت']];
@@ -22,7 +22,7 @@ window.jarvis.get().then((v) => {
     }
     $('save').disabled = true; $('msg').textContent = 'جارٍ التشغيل…';
     const values = Object.fromEntries(TEXT.map((id) => [id, $(id).value]));
-    for (const id of ['AUTO_LISTEN', 'CHAT_MODE']) values[id] = $(id).checked ? '1' : '0';
+    for (const id of ['AUTO_LISTEN', 'CHAT_MODE', 'BACKUP_VOICE']) values[id] = $(id).checked ? '1' : '0';
     await window.jarvis.save(values);
   });
 });
@@ -40,6 +40,8 @@ $('update').addEventListener('click', async () => {
   const r = await window.jarvis.update();
   show(r && r.text?.startsWith('عندك') ? { ...r, idle: true } : r);
 });
+
+$('speed').addEventListener('click', () => window.jarvis.speed());
 
 // ---------- بصمة الصوت ----------
 const showVoice = (on) => {

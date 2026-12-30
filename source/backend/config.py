@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -23,6 +24,13 @@ class Settings:
     groq_api_key: str = field(default="", repr=False)
     groq_llm_model: str = "openai/gpt-oss-120b"
     groq_stt_model: str = "whisper-large-v3"
+    gemini_api_key: str = field(default="", repr=False)
+    nvidia_api_key: str = field(default="", repr=False)
+    custom_base_url: str = ""          # أي خدمة بصيغة OpenAI، بمفتاح المستخدم
+    custom_api_key: str = field(default="", repr=False)
+    custom_model: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     fish_api_key: str = field(default="", repr=False)
     fish_voice_id: str = ""
     fish_tts_model: str = "s3-pro-free"
@@ -32,7 +40,7 @@ class Settings:
     default_city: str = ""
     wake_sensitivity: str = "normal"
     backup_voice: bool = True   # صوت مجاني حين يتأخر Fish
-    speech_language: str = "ar"   # ar | en | auto
+    speech_language: str = "auto"   # تلقائي بين العربية والإنجليزية. ar أو en للاختبار فقط
     voice_lock: str = "normal"
     brief_time: str = ""
     chat_mode: bool = False   # متابعة الحديث ومقاطعته دون ذكر الاسم
@@ -55,6 +63,12 @@ class Settings:
         return bool(self.fish_api_key and self.fish_voice_id and self.fish_tts_model in FISH_ENGINES)
 
 
+def safe_base(url: str) -> str:
+    """المفتاح لا يُرسل إلا عبر https، أو إلى هذا الجهاز نفسه."""
+    url = url.rstrip("/").removesuffix("/chat/completions")
+    return url if re.match(r"https://|http://(?:127\.0\.0\.1|localhost)[:/]", url) else ""
+
+
 def load_settings(env_file: Path | None = None) -> Settings:
     env = {**dotenv_values(env_file or HOME / ".env", encoding="utf-8-sig", interpolate=False), **os.environ}
 
@@ -66,6 +80,13 @@ def load_settings(env_file: Path | None = None) -> Settings:
         groq_api_key=get("GROQ_API_KEY"),
         groq_llm_model=get("GROQ_LLM_MODEL", d.groq_llm_model),
         groq_stt_model=get("GROQ_STT_MODEL", d.groq_stt_model),
+        gemini_api_key=get("GEMINI_API_KEY"),
+        nvidia_api_key=get("NVIDIA_API_KEY"),
+        custom_base_url=safe_base(get("CUSTOM_BASE_URL")),
+        custom_api_key=get("CUSTOM_API_KEY"),
+        custom_model=get("CUSTOM_MODEL"),
+        gemini_base_url=get("GEMINI_BASE_URL", d.gemini_base_url).rstrip("/"),
+        nvidia_base_url=get("NVIDIA_BASE_URL", d.nvidia_base_url).rstrip("/"),
         fish_api_key=get("FISH_API_KEY"),
         fish_voice_id=get("FISH_VOICE_MODEL_ID"),
         fish_tts_model=get("FISH_TTS_MODEL", d.fish_tts_model),
@@ -74,7 +95,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
         backup_voice=get("BACKUP_VOICE", "1") == "1",
-        speech_language=get("SPEECH_LANGUAGE", "ar"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",
@@ -96,7 +116,7 @@ def static_issues(s: Settings) -> list[dict]:
         issues.append({"key": key, "message": message})
 
     if not s.groq_api_key:
-        add("GROQ_API_KEY", "المفتاح GROQ_API_KEY ناقص في ملف .env. لا يمكنني التفكير أو السمع بدونه.")
+        add("GROQ_API_KEY", "المفتاح GROQ_API_KEY ناقص في ملف .env. لا يمكنني السمع بدونه.")
     if not s.fish_api_key:
         add("FISH_API_KEY", f"المفتاح FISH_API_KEY ناقص في ملف .env. {silent}")
     if not s.fish_voice_id:
@@ -131,7 +151,7 @@ class RedactingFormatter(logging.Formatter):
 def setup_logging(s: Settings) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s",
-                                            [s.groq_api_key, s.fish_api_key]))
+                                            [s.groq_api_key, s.fish_api_key, s.gemini_api_key, s.nvidia_api_key, s.custom_api_key]))
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)

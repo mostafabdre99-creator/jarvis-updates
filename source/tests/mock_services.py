@@ -34,6 +34,11 @@ class Mock:
         self.backup: list[str] = []       # ما قيل بالصوت الاحتياطي
         self.backup_down = False
         self.slow_text = ""
+        self.languages: deque[str] = deque()   # اللغة التي يعلنها Whisper
+        self.looks: list[dict] = []
+        self.bad_key: set[str] = set()         # عناوين مزودين مفاتيحهم مرفوضة
+        self.auth: list[str] = []
+        self.stt_limited = False
         self.first_token = 0.0
         self.stt_calls = 0
         self.stt_forms: list[dict] = []
@@ -50,7 +55,7 @@ class Mock:
         async def models():
             if self.key_status != 200:
                 return JSONResponse({"error": {"message": "bad key"}}, self.key_status)
-            return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}, {"id": "whisper-large-v3"}, {"id": "whisper-large-v3-turbo"}]}
+            return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "qwen/qwen3.8-27b"}, {"id": "openai/gpt-oss-20b"}, {"id": "whisper-large-v3"}, {"id": "whisper-large-v3-turbo"}]}
 
         @app.get("/model/{mid}")
         async def model(mid: str):
@@ -61,13 +66,21 @@ class Mock:
             form = await request.form()
             self.stt_forms.append({k: v for k, v in form.items() if k != "file"})
             self.stt_calls += 1
+            if self.stt_limited:
+                return JSONResponse({"error": {"message": "limit"}}, 429, headers={"retry-after": "600"})
             await asyncio.sleep(self.stt_delay)
             text = self.transcripts.popleft() if self.transcripts else self.default_transcript
-            return {"text": text, "language": "Arabic", "segments": [{"text": text, "no_speech_prob": 0.01, "avg_logprob": -0.2}]}
+            return {"text": text, "language": self.languages.popleft() if self.languages else "Arabic", "segments": [{"text": text, "no_speech_prob": 0.01, "avg_logprob": -0.2}]}
 
-        @app.post("/openai/v1/chat/completions")
-        async def chat(request: Request):
+        @app.post("/{where}/v1/chat/completions")
+        async def chat(where: str, request: Request):
             body = await request.json()
+            self.auth.append(f"{where}:{request.headers.get('authorization')}")
+            if where in self.bad_key:
+                return JSONResponse([{"error": {"message": "bad key"}}], 401)
+            if not body.get("stream") and isinstance(body["messages"][0]["content"], list):
+                self.looks.append(body)
+                return {"choices": [{"message": {"content": self.replies.popleft() if self.replies else "أرى متصفحًا مفتوحًا."}}]}
             if body["model"] in self.limited:
                 return JSONResponse({"error": {"message": "limit"}}, 429, headers={"retry-after": "30"})
             self.chats.append(body)

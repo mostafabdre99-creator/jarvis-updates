@@ -70,7 +70,7 @@ async function serverReady() {
 
 function harden(w) { // لا تنقّل خارج واجهتنا ولا نوافذ جديدة
   w.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(console\.groq\.com|fish\.audio)\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\/(console\.groq\.com|fish\.audio|aistudio\.google\.com|build\.nvidia\.com)\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   w.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -196,6 +196,13 @@ ipcMain.handle('voice:run', async (e, action) => {
   return true;
 });
 
+ipcMain.handle('speed:run', async (e) => {
+  if (!fromSettings(e) || !win) return false;
+  settings?.close(); win.focus();
+  await win.webContents.executeJavaScript('window.jarvisSpeed?.()', true).catch(() => {});
+  return true;
+});
+
 ipcMain.handle('update:info', (e) => (fromSettings(e) ? updater.installed.version : null));
 ipcMain.handle('update:run', async (e) => {
   if (!fromSettings(e) || updating) return null;
@@ -218,10 +225,10 @@ ipcMain.handle('update:run', async (e) => {
     fs.mkdirSync(HOME, { recursive: true });
     env.migrate(ENV_FILE);
     port = await freePort();
-    // الميكروفون فقط، ولواجهتنا فقط
+    // الميكروفون والكاميرا، ولواجهتنا فقط. الكاميرا لا تُفتح إلا حين يطلبها المستخدم
     const ours = (url) => { try { return new URL(url).origin === origin(); } catch { return false; } };
     session.defaultSession.setPermissionRequestHandler((_wc, perm, done, d) =>
-      done(perm === 'media' && ours(d.requestingUrl) && !(d.mediaTypes || []).includes('video')));
+      done(perm === 'media' && ours(d.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_wc, perm, from) => perm === 'media' && ours(from));
 
     startServer();

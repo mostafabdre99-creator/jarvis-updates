@@ -449,4 +449,4 @@ async def test_speech_uses_arabic_and_app_names(make, mock):
     c = await connect()
     await c.say()
     await c.wait("transcript")
-    assert mock.stt_forms[0]["language"] == "ar" and "Project Zomboid" in mock.stt_forms[0]["prompt"] and mock.stt_forms[0]["model"] == "whisper-large-v3"
+    assert "language" not in mock.stt_forms[0] and "Project Zomboid" in mock.stt_forms[0]["prompt"] and mock.stt_forms[0]["model"] == "whisper-large-v3"

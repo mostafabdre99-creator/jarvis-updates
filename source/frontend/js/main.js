@@ -2,6 +2,7 @@ import { Stage } from './stage.js';
 import { Effects } from './effects.js';
 import { Audio } from './audio.js';
 import { Socket } from './socket.js';
+import { Camera } from './camera.js';
 import { calibrate } from './calibrate.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,6 +59,22 @@ function assistant() {
       response.append(ol);
     },
     tool_result: () => {},
+    camera: async (m) => {
+      try { await camera.setLive(m.on); } catch { notice('لم أستطع فتح الكاميرا. تأكد أنها موصلة وغير مستخدمة في برنامج آخر.'); }
+    },
+    camera_shot: async () => {
+      let data = '';
+      try { data = await camera.shot(); } catch { /* الخادم يشرح السبب */ }
+      socket.send('camera_frame', { data });
+    },
+    report: (m) => {
+      const ul = document.createElement('ul');
+      m.rows.forEach((x) => {
+        const li = document.createElement('li');
+        li.textContent = `${x.kind}: ${x.seconds === null ? 'لم يرد' : `${x.seconds} ث`}  (\u2066${x.name}\u2069)`; ul.append(li);
+      });
+      response.textContent = ''; response.append(ul); fresh = false;
+    },
     enroll: (m) => {
       transcript.textContent = m.note || `بصمة الصوت: ${m.step} من ${m.total}`;
       response.textContent = `قل: «${m.text}»`; fresh = true;
@@ -113,6 +130,7 @@ function assistant() {
     return true;
   }
 
+  const camera = new Camera($('cam'), () => state === 'speaking' || state === 'thinking', stopAll, () => notice('انفصلت الكاميرا.'));
   function stopAll() { audio.stop(); socket.send('stop'); }
   async function activate() {
     if (state === 'speaking' || state === 'thinking') return stopAll();
@@ -150,6 +168,7 @@ function assistant() {
     if (action === 'forget') socket.send('forget_voice');
     else if (await micOn()) socket.send('enroll');
   };
+  window.jarvisSpeed = () => socket.send('speedtest');
   if (query.has('app')) audio.unlock();
   if (query.has('listen')) micOn();
 }

@@ -11,13 +11,13 @@ from datetime import datetime
 
 from fastapi import WebSocket
 
-from . import quick
+from . import quick, speedtest
 from .errors import ServiceError
 from .fish_client import SAMPLE_RATE, SpeechStream
 from .groq_client import ToolCall
-from .registry import ToolContext
+from .registry import ToolContext, ToolError
 from .speech import Speaker
-from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, parse_yes_no, sounds_finished
+from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, language_of, parse_yes_no, sounds_finished
 from .vad import Segmenter, load_vad
 from .voiceprint import LEVELS, SAMPLES_NEEDED
 
@@ -66,6 +66,8 @@ class Session:
         self.timing: dict[str, float] = {}
         self.background: set[asyncio.Task] = set()
         self._tts_notice = False
+        self.frame: asyncio.Future | None = None
+        self.camera_on = False
         self._send_lock = asyncio.Lock()
 
     # ---------- الإرسال ----------
@@ -144,6 +146,16 @@ class Session:
         elif kind == "pick" and isinstance(msg.get("number"), int):
             await self.interrupt()
             self._start_turn(self._pick(msg["number"]))
+        elif kind == "camera_frame":
+            if self.frame and not self.frame.done():
+                try:
+                    data = base64.b64decode(str(msg.get("data") or ""), validate=True)
+                except ValueError:
+                    data = b""
+                self.frame.set_result(data if data[:2] == b"\xff\xd8" else b"")
+        elif kind == "speedtest":
+            await self.interrupt()
+            self._start_turn(self._speedtest())
         elif kind == "enroll":
             await self._start_enroll()
         elif kind == "forget_voice":
@@ -603,6 +615,8 @@ class Session:
             self.pending[1].set_result(approved)
 
     async def _confirm(self, question: str) -> bool:
+        if self.language == "en":
+            question = await self._in_english(question)
         cid = uuid.uuid4().hex
         future = asyncio.get_running_loop().create_future()
         self.pending = (cid, future)
@@ -628,7 +642,7 @@ class Session:
         convo = self.core.conversation
         self.timing = {"ended": ended, "text": time.perf_counter()}
         self.spoken = ""
-        self.language = "ar" if is_arabic(text) else "en"
+        self.language = language_of(text)
         await self.set_state("thinking")
         await self.send("transcript", text=text)
         if instant := quick.match_all(text, self.core.knows_app, self.core.here):
@@ -646,7 +660,9 @@ class Session:
             if direct := await self._run_tools(calls, ctx):
                 # الأداة نفسها تعرف ماذا تقول: نوفر طلبًا ثانيًا للنموذج وثانية من الانتظار
                 await self.send("response_delta", text=direct)
-                self._say(direct)
+                splitter = SentenceSplitter()
+                for sentence in splitter.feed(direct) + splitter.flush():
+                    self._say(sentence)
                 convo.messages.append({"role": "assistant", "content": direct})
                 break
         filler.cancel()
@@ -669,7 +685,7 @@ class Session:
                 replies.append(reply or "تم.")
                 fixed = fixed and q.fixed and "؟" not in replies[-1]
             else:
-                replies.append(r["error"])
+                replies.append(await self._in_english(r["error"]) if self.language == "en" else r["error"])
                 break
         reply = " ".join(replies)
         self.core.conversation.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
@@ -677,7 +693,46 @@ class Session:
 
     def _tool_context(self) -> ToolContext:
         c = self.core
-        return ToolContext(self.s, c.db, c.http, self._confirm, c.conversation.reset, c.apps, c.files)
+        return ToolContext(self.s, c.db, c.http, self._confirm, c.conversation.reset, c.apps, c.files, c.groq,
+                           self._camera, self.language)
+
+    async def _camera(self, on: bool | None = None) -> bytes | None:
+        """يشغل الكاميرا أو يوقفها، أو (دون قيمة) يطلب لقطة واحدة من الواجهة."""
+        if on is not None:
+            self.camera_on = on
+            await self.send("camera", on=on)
+            return None
+        future = self.frame = asyncio.get_running_loop().create_future()
+        await self.send("camera_shot")
+        try:
+            data = await asyncio.wait_for(future, 20)
+        except asyncio.TimeoutError:
+            raise ToolError("لم تفتح الكاميرا.")
+        finally:
+            self.frame = None
+        if not data:
+            raise ToolError("لم أستطع فتح الكاميرا. تأكد أنها موصلة وغير مستخدمة في برنامج آخر.")
+        return data
+
+    async def _in_english(self, text: str) -> str:
+        """رسائل الأدوات بالعربية. من سأل بالإنجليزية يسمع الرد بها."""
+        try:
+            return await self.core.groq.complete([{"role": "system", "content": "Translate this assistant message to natural spoken English. Output only the translation."},
+                                                  {"role": "user", "content": text}], 200) or text
+        except ServiceError:
+            return "Sorry, I couldn't do that."
+
+    async def _speedtest(self) -> None:
+        self.timing, self.spoken, self.language = {}, "", "ar"
+        await self.set_state("thinking")
+        await self.send("transcript", text="قياس السرعة")
+        await self.send("response_delta", text="أقيس من جهازك، ثوانٍ…")
+        rows, summary = await speedtest.run(self.core)
+        await self.send("report", rows=rows)
+        self._say(summary)
+        await self.send("response_end")
+        await self._drain_speech()
+        await self._after_reply()
 
     async def _show_list(self, result) -> None:
         items = result.get("list") or result.get("choices") if isinstance(result, dict) else None
@@ -752,7 +807,8 @@ class Session:
             for i, c in enumerate(calls):
                 c.id = c.id or f"call_{uuid.uuid4().hex[:8]}_{i}"
             self._assistant_with_calls = {"role": "assistant", "content": reply, "tool_calls": [
-                {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments or "{}"}} for c in calls]}
+                {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments or "{}"},
+                 **({"extra_content": c.extra} if c.extra else {})} for c in calls]}
         elif not reply.strip():
             raise ServiceError("Groq", "وصل رد فارغ من Groq. أعد المحاولة.")
         return calls

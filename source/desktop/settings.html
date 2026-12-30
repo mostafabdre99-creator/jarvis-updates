@@ -29,6 +29,7 @@
   input[type=time] { color-scheme: dark; }
   section button[hidden] { display: none; }
   section button { width: 105px; height: 38px; flex: none; background: none; border: 1px solid #e85462; }
+  .hint { font-size: 13px; color: #a3a7b3; margin-bottom: 8px; } summary span { font-weight: 400; font-size: 13px; color: #a3a7b3; }
   #ustatus { font-size: 13px; color: #a3a7b3; }
   #msg { min-height: 24px; margin-top: 8px; font-size: 14px; color: #ffb65c; text-align: center; }
 </style>
@@ -44,17 +45,32 @@
     <input id="FISH_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
   </div>
   </details>
+  <details><summary>عقول احتياطية <span>(اختياري)</span></summary>
+  <p class="hint">يكمل عليها وحده إن بلغ Groq حده أو توقف. Google قد تستخدم ما يصلها من المفتاح المجاني لتحسين خدماتها.</p>
+  <div class="row">
+  <div class="f"><div class="top"><label for="GEMINI_API_KEY">مفتاح Gemini</label><a href="https://aistudio.google.com/apikey" target="_blank">احصل على المفتاح</a></div>
+    <input id="GEMINI_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="NVIDIA_API_KEY">مفتاح NVIDIA</label><a href="https://build.nvidia.com/" target="_blank">احصل على المفتاح</a></div>
+    <input id="NVIDIA_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <div class="row three">
+  <div class="f"><div class="top"><label for="CUSTOM_BASE_URL">خدمة أخرى: الرابط</label></div><input id="CUSTOM_BASE_URL" class="ltr" placeholder="https://…/v1" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="CUSTOM_MODEL">النموذج</label></div><input id="CUSTOM_MODEL" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="CUSTOM_API_KEY">المفتاح</label></div><input id="CUSTOM_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  </details>
   <div class="row">
   <div class="f"><div class="top"><label for="FISH_VOICE_MODEL_ID">الصوت (ID أو رابط)</label></div>
     <input id="FISH_VOICE_MODEL_ID" class="ltr" autocomplete="off" spellcheck="false"></div>
   <div class="f"><div class="top"><label for="FISH_TTS_MODEL">محرك الصوت</label></div>
     <select id="FISH_TTS_MODEL"><option value="s3-pro-free">s3-pro-free (مجاني)</option><option value="s2.1-pro-free">s2.1-pro-free (مجاني، بديل)</option><option value="s3-pro">s3-pro (مدفوع، أسرع)</option><option value="s2.1-pro">s2.1-pro (مدفوع، قديم)</option></select></div>
   </div>
-  <div class="row three">
+  <div class="row">
     <div class="f"><div class="top"><label for="USER_TITLE">يناديك بـ</label></div><input id="USER_TITLE" maxlength="40"></div>
     <div class="f"><div class="top"><label for="DEFAULT_CITY">مدينتك للطقس</label></div><input id="DEFAULT_CITY" maxlength="60"></div>
-    <div class="f"><div class="top"><label for="SPEECH_LANGUAGE">لغة كلامك</label></div><select id="SPEECH_LANGUAGE"><option value="ar">العربية</option><option value="en">English</option><option value="auto">الاثنتان (أقل دقة)</option></select></div>
   </div>
+  <label class="check"><input id="BACKUP_VOICE" type="checkbox"><span>صوت احتياطي مجاني
+    <small>إن لم يبدأ صوت جارفيس خلال ثانية ونصف، يُقال الرد بصوت من Microsoft بدل أن يتأخر.</small></span></label>
   <label class="check"><input id="AUTO_LISTEN" type="checkbox"><span>يسمعني دائمًا ما دام البرنامج مفتوحًا
     <small>يتعرف على اسمه على جهازك. لا يُرسل إلى Groq إلا كلامك بعد أن تناديه.</small></span></label>
   <div class="row three">
@@ -73,6 +89,10 @@
   <div><strong>بصمة الصوت</strong><p id="vstatus" role="status"></p></div>
   <button id="enroll" type="button">سجّل صوتي</button>
   <button id="forget" type="button" hidden>احذفها</button>
+</section>
+<section>
+  <div><strong>قياس السرعة</strong><p>يجرب كل عقل وكل صوت من جهازك، ويختار الأسرع.</p></div>
+  <button id="speed" type="button">قِس الآن</button>
 </section>
 <section>
   <div><strong>تحديث البرنامج</strong><p id="ustatus" role="status"></p></div>

@@ -142,6 +142,15 @@ def is_arabic(text: str) -> bool:
     return bool(re.search(r"[\u0600-\u06FF]", text))
 
 
+def language_of(text: str) -> str:
+    """لغة الجملة كلها: "افتح Steam" عربية، و"open يوتيوب" إنجليزية. عند الخلط يحكم أول الكلام ثم الأغلب."""
+    words = re.findall(r"[\u0600-\u06FF]+|[A-Za-z]+", text)
+    arabic = [w for w in words if is_arabic(w)]
+    if not arabic:
+        return "en" if words else "ar"
+    return "ar" if words[0] in arabic or len(arabic) * 2 > len(words) else "en"
+
+
 _OPEN_ENDED = set("و في فى علي على من عن الي إلى الى مع ثم او أو ان إن أن لو اللي عشان علشان بس يا ال يعني زي كمان اسمه اسمها بتاع the a an to and or of in on for with that".split())
 
 

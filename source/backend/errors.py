@@ -16,7 +16,7 @@ class ServiceError(Exception):
 
 
 def describe(service: str, status: int, detail: str = "") -> str:
-    key = "GROQ_API_KEY" if service == "Groq" else "FISH_API_KEY"
+    key = {"Groq": "GROQ_API_KEY", "Gemini": "GEMINI_API_KEY", "NVIDIA": "NVIDIA_API_KEY", "الخدمة المخصصة": "CUSTOM_API_KEY"}.get(service, "FISH_API_KEY")
     if status == 401:
         return f"المفتاح {key} غير صالح. راجعه في ملف .env ثم أعد التشغيل."
     if status == 402:

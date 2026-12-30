@@ -14,6 +14,7 @@ import httpx
 
 from .config import Settings
 from .db import DB
+from .redact import clean
 
 log = logging.getLogger("jarvis.tools")
 Confirm = Callable[[str], Awaitable[bool]]
@@ -32,6 +33,9 @@ class ToolContext:
     forget_conversation: Callable[[], None] = lambda: None
     apps: Any = None    # فهرس البرامج
     files: Any = None   # فهرس الملفات
+    brain: Any = None   # للنظر في الصور
+    camera: Callable[..., Awaitable[Any]] | None = None
+    language: str = "ar"
 
 
 @dataclass
@@ -122,7 +126,7 @@ class Registry:
             return {"ok": False, "error": f"لا توجد أداة باسم {name}."}
         try:
             args = self._validate(t, raw_args)
-            question = t.confirm(ctx, args) if t.confirm else None
+            question = await asyncio.to_thread(t.confirm, ctx, args) if t.confirm else None
             if question is not None:
                 # الشرط هنا في الكود: لا طريق إلى التنفيذ دون موافقة، مهما قال النموذج
                 if ctx.confirm is None or not await ctx.confirm(question):
@@ -131,7 +135,7 @@ class Registry:
                 result = await asyncio.wait_for(t.fn(ctx, **args), t.timeout)
             else:
                 result = await asyncio.wait_for(asyncio.to_thread(t.fn, ctx, **args), t.timeout)
-            return {"ok": True, "result": result}
+            return {"ok": True, "result": clean(result)}
         except ToolError as e:
             return {"ok": False, "error": str(e)}
         except asyncio.TimeoutError:

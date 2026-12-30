@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import tabs
+from . import speedtest, tabs, usage
 from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
@@ -51,6 +51,8 @@ class Core:
         self.phrases = Phrases(settings, self.fish, home, self.health)
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
+        if first := speedtest.load_order(self.db):
+            self.set_first_brain(first, save=False)
         self.wake_model = load_wake_model()
         self.voiceprint = load_voiceprint(Path(settings.db_path).parent)
         if self.wake_model and settings.wake_sensitivity == "high":
@@ -96,6 +98,12 @@ class Core:
     async def warm_voice(self) -> None:
         await asyncio.sleep(4)
         await self.phrases.run(lambda: bool(self.session and not self.session.available()), lambda: self.tts_ready)
+
+    def set_first_brain(self, provider: str, save: bool = True) -> None:
+        """يقدم مزودًا على غيره. مفتاح المستخدم المدفوع يبقى أولًا دائمًا."""
+        self.groq.chat_models.sort(key=lambda m: (m.provider != "custom", m.provider != provider))
+        if save:
+            self.db.run("INSERT OR REPLACE INTO meta VALUES('first_brain',?)", json.dumps(provider))
 
     def disable_tts(self, seconds: float) -> None:
         self._tts_off_until = time.monotonic() + seconds
@@ -165,7 +173,8 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(app: FastAPI):
         # الفحص في الخلفية: لا نؤخر ظهور الواجهة إن كان الإنترنت بطيئًا
         tasks = [asyncio.create_task(core.validate()), asyncio.create_task(core.reminder_loop()),
-                 asyncio.create_task(core.index_loop()), asyncio.create_task(core.warm_voice())]
+                 asyncio.create_task(core.index_loop()), asyncio.create_task(core.warm_voice()),
+                 asyncio.create_task(usage.track(core.db))]
         yield
         for t in tasks:
             t.cancel()
@@ -191,7 +200,7 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
             "connect-src 'self' ws: wss:; frame-ancestors 'none'")
         return response
 

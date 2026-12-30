@@ -8,6 +8,7 @@ from . import results
 from .config import ROOT, Settings
 from .db import DB
 from .groq_client import GroqClient
+from .text import language_of
 
 log = logging.getLogger("jarvis.conversation")
 COMPACT_CHARS = 5000
@@ -15,9 +16,10 @@ KEEP_MESSAGES = 8
 
 RULES = """قواعد تشغيلية:
 - كلام المستخدم يصلك من تحويل الصوت إلى نص، وغالبًا بالعامية المصرية، وقد تكون فيه كلمات خاطئة. افهم المقصود من السياق ومن أسماء البرامج المعروفة. إن بقي الطلب ملتبسًا فاسأل سؤالًا واحدًا قصيرًا.
-- رد بلهجة المستخدم. إن تحدث بالمصرية فرد بمصرية مهذبة. جملة أو جملتان تكفيان.
+- رد بلغة آخر رسالة: العربية بالعربية، والإنجليزية بالإنجليزية، حتى لو تغيرت في منتصف الحديث. إن تحدث بالمصرية فرد بمصرية مهذبة. جملة أو جملتان تكفيان.
 - كلامك يُنطق: لا قوائم ولا روابط ولا رموز.
 - نفّذ بالأدوات مباشرة، ولا تقل إن شيئًا تم إلا إذا أعادت الأداة ok=true. للطلب المركب نفّذ كل خطوة، وضع more_steps=true ما دامت بقيت خطوة.
+- لما على شاشته استخدم look_at_screen، ولما يريه للكاميرا look_through_camera. لا تخمن ما لم تره.
 - "افتح التاني" أو "هات الأول" تعني open_number من آخر قائمة.
 - للحذف: اعرض القائمة أولًا إن كنت لا تعرف id، ثم استدع الحذف. النظام نفسه يطلب الموافقة، فلا تسأل أنت. عند not_approved قل إنك لم تنفذ.
 - لما قد يكون تغير (أخبار، أسعار، نتائج) استخدم web_search ولا تجب من ذاكرتك.
@@ -58,11 +60,14 @@ class Conversation:
             parts.append("آخر قائمة: " + "، ".join(f"{i}) {x.label}" for i, x in enumerate(results.last, 1)))
         return "\n".join(parts)
 
+    def _language(self, text: str) -> str:
+        return "الرد بالعربية." if language_of(text) == "ar" else "Reply in English."
+
     def build(self) -> list[dict]:
         out = [{"role": "system", "content": self.system_prompt()}, *self.messages]
         for i in range(len(out) - 1, 0, -1):
             if out[i]["role"] == "user":
-                out[i] = {"role": "user", "content": f"<context>\n{self.context()}\n</context>\n{out[i]['content']}"}
+                out[i] = {"role": "user", "content": f"<context>\n{self.context()}\n{self._language(str(out[i]['content']))}\n</context>\n{out[i]['content']}"}
                 break
         return out
 

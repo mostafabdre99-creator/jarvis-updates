@@ -7,6 +7,10 @@ from ctypes import wintypes
 from dataclasses import dataclass
 
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+try:
+    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))   # إحداثيات حقيقية مهما كان تكبير الشاشة
+except (AttributeError, OSError):
+    pass
 _PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumWindows.argtypes = [_PROC, wintypes.LPARAM]
 for _name, _args, _res in (("GetWindowTextLengthW", [wintypes.HWND], ctypes.c_int), ("IsWindowVisible", [wintypes.HWND], wintypes.BOOL),
@@ -61,6 +65,12 @@ def windows() -> list[Window]:
         return True
     user32.EnumWindows(_PROC(each), 0)
     return out
+
+
+def rect(hwnd: int) -> tuple[int, int, int, int]:
+    r = wintypes.RECT()
+    user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
 
 
 def foreground() -> int:

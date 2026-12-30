@@ -3,9 +3,11 @@ const fs = require('fs');
 const path = require('path');
 
 const FIELDS = {
-  GROQ_API_KEY: { secret: true }, FISH_API_KEY: { secret: true }, FISH_VOICE_MODEL_ID: {},
+  GROQ_API_KEY: { secret: true }, GEMINI_API_KEY: { secret: true }, NVIDIA_API_KEY: { secret: true },
+  CUSTOM_BASE_URL: {}, CUSTOM_API_KEY: { secret: true }, CUSTOM_MODEL: {}, BACKUP_VOICE: { def: '1' },
+  FISH_API_KEY: { secret: true }, FISH_VOICE_MODEL_ID: {},
   FISH_TTS_MODEL: { def: 's3-pro-free' }, USER_TITLE: { def: 'سيدي' }, DEFAULT_CITY: { def: 'Alexandria' },
-  AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {}, SPEECH_LANGUAGE: { def: 'ar' },
+  AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {},
 };
 
 function read(file) {
@@ -21,6 +23,7 @@ function read(file) {
     if (out.FISH_TTS_MODEL === 's2.1-pro') delete out.FISH_TTS_MODEL;
     delete out.AUTO_LISTEN;
   }
+  delete out.SPEECH_LANGUAGE; // 1.5: يعرف لغتك وحده
   out.SETTINGS_VERSION = '2';
   for (const [k, f] of Object.entries(FIELDS)) if (!(k in out) && f.def) out[k] = f.def;
   return out;

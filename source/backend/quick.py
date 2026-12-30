@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Callable
 
 from . import web
-from .text import is_arabic, normalize
+from .text import language_of, normalize
 
 HOURS = ["الثانية عشرة", "الواحدة", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة", "الحادية عشرة"]
 MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
@@ -119,7 +119,7 @@ def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here
 
 
 def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick | None:
-    ar = is_arabic(text)
+    ar = language_of(text) == "ar"
     t = normalize(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).replace("'", ""))
     say = lambda a, e: (lambda r: a if ar else e)
     full = lambda pattern: re.fullmatch(f"(?:{pattern}){_TAIL}", t)
@@ -135,6 +135,16 @@ def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick
         level = int(m[1])
         if level <= 100:
             return Quick("media_control", {"action": "set_volume", "value": level}, say(f"الصوت الآن {level} بالمئة.", f"Volume set to {level} percent."))
+    light = r"(?:ال)?(?:سطوع|اضاءه|اضائه|نور)(?: (?:ال)?شاشه)?|(?:the )?(?:screen )?brightness"
+    if m := re.fullmatch(rf"(?:خلي|خل|اضبط|ظبط|حط|اجعل|ارفع|اخفض|وطي|علي|زود|قلل|set) (?:{light})(?: (?:علي|الي|ل|to|at))? ?(\d{{1,3}})(?: (?:في الميه|بالميه|بالمئه|percent))?{_TAIL}", t):
+        if int(m[1]) <= 100:
+            return Quick("set_brightness", {"action": "set", "value": int(m[1])}, None, False)
+    if m := re.fullmatch(rf"(?:(علي|عل|ارفع|زود|زد)|(وطي|اخفض|خفض|قلل|نزل)) (?:{light}){_TAIL}|(?:brightness (?:(up)|(down)))", t):
+        return Quick("set_brightness", {"action": "up" if m[1] or m[3] else "down"}, None, False)
+    if m := full(r"(?:(?:ايه|ما|وش) (?:اللي |الذي |هو )?(?:علي|في) (?:ال)?(?:شاشه|شاشتي)|(?:بص|شوف|انظر) (?:علي|الي) (?:ال)?(?:شاشه|شاشتي)|whats on (?:my|the) screen|look at (?:my|the) screen)"):
+        return Quick("look_at_screen", {"question": text}, None, False)
+    if m := full(r"(?:(?P<on>افتح|شغل|open|turn on|start)|(?P<off>اقفل|قفل|اغلق|اطفي|طفي|close|turn off|stop)) (?:ال)?(?:كاميرا|كاميره|the camera|camera)"):
+        return Quick("camera", {"on": bool(m["on"])}, None, False)
     simple = [
         (rf"(?:علي|عل|ارفع|زود|زد) {_VOL}|(?:volume up|louder|turn (?:it|the volume) up|raise the volume)", "volume_up", "رفعت الصوت.", "Volume up."),
         (rf"(?:وطي|اخفض|خفض|قلل|نزل) {_VOL}|(?:volume down|quieter|turn (?:it|the volume) down|lower the volume)", "volume_down", "خفضت الصوت.", "Volume down."),
