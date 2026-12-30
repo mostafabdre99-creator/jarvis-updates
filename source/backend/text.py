@@ -111,7 +111,7 @@ class WakeWord:
         return False, text
 
 
-_YES = set("نعم ايوه ايوا اه اجل موافق تمام امض امضي نفذ اكيد ماشي اوكي احذف yes yeah yep ok okay sure confirm approve proceed do it go ahead".split())
+_YES = set("شغل شغله شغلها افتح افتحه افتحها يلا كمل اعملها اعمله احذفه احذفها امسح امسحه امسحها ابعت ابعته ابعتها ارسل ارسلها نعم ايوه ايوا اه اجل موافق تمام امض امضي نفذ اكيد ماشي اوكي احذف yes yeah yep ok okay sure confirm approve proceed do it go ahead".split())
 _NO = set("لا لأ الغ الغي الغاء توقف ارفض مرفوض بلاش no nope cancel stop dont do not deny".split())
 _FILLER = set("يا سيدي جارفيس jarvis please من فضلك لو سمحت طبعا".split())
 

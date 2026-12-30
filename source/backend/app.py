@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import re
+import sys
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -31,6 +32,8 @@ from .speech import Health
 from .telegram import Telegram
 from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
+
+from tools import open_item  # noqa: E402
 
 log = logging.getLogger("jarvis")
 FRONTEND = ROOT / "frontend"
@@ -71,6 +74,17 @@ class Core:
     @property
     def can_speak(self) -> bool:
         return self.tts_ready or self.settings.backup_voice
+
+    @staticmethod
+    def is_open(name: str) -> bool:
+        """هل يوجد برنامج أو صفحة مفتوحة بهذا الاسم؟ عندها نغلقها دون الرجوع إلى النموذج."""
+        if sys.platform != "win32":
+            return False
+        try:
+            return open_item.find_window(name) is not None
+        except Exception:
+            log.warning("تعذرت معرفة النوافذ المفتوحة", exc_info=True)
+            return False
 
     @staticmethod
     def here() -> str | None:

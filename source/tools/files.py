@@ -114,7 +114,7 @@ def _item(number):
 
 def _confirm(ctx, args):
     x = _item(args["number"])
-    if x.loose and not args.get("show_folder"):
+    if x.loose and not args.get("show_folder") and not apps_module.trusted(ctx.db, x.target):
         return f"{x.label} ملف تشغيل، ومكانه {x.target}. هل أشغله؟"
     return None
 
@@ -137,4 +137,6 @@ def open_number(ctx, number, show_folder=False):
     if not path.is_dir() and ext not in SAFE | RUNNABLE:
         raise ToolError("لا أفتح هذا النوع من الملفات. يمكنني إظهاره في مجلده.")
     apps_module.launch(str(path)) if ext == ".exe" else open_path(path)
+    if x.loose:
+        apps_module.trust(ctx.db, x.target)
     return {"opened": x.label}

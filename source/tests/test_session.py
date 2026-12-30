@@ -54,7 +54,7 @@ async def test_barge_in_stops_audio_and_generation(make, mock):
     c = await (await make(chat_mode=True))()
     await c.send("text", text="احك لي قصة")
     await c.wait("audio_chunk")
-    mock.default_transcript, start = "توقف", time.monotonic()
+    mock.default_transcript, start = "احك لي غيرها", time.monotonic()
     for _ in range(8):
         await c.ws.send(SPEECH)
     await c.wait("stop_audio")
@@ -63,7 +63,7 @@ async def test_barge_in_stops_audio_and_generation(make, mock):
     await asyncio.sleep(0.3)
     assert not [e for e in c.events[mark:] if e["type"] in ("audio_chunk", "response_delta")]
     await c.say(5, 22)
-    await c.wait("transcript", text="توقف")
+    await c.wait("transcript", text="احك لي غيرها")
     while len(mock.chats) < 2:   # طلب النموذج يصل بعد حدث النص بلحظة
         await asyncio.sleep(0.01)
     assert "[قوطع الرد]" in json.dumps(mock.chats[-1], ensure_ascii=False)

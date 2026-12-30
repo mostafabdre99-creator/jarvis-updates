@@ -39,6 +39,7 @@ class Mock:
         self.bad_key: set[str] = set()         # عناوين مزودين مفاتيحهم مرفوضة
         self.auth: list[str] = []
         self.stt_limited = False
+        self.hearing_left = 90
         self.first_token = 0.0
         self.stt_calls = 0
         self.stt_forms: list[dict] = []
@@ -70,7 +71,8 @@ class Mock:
                 return JSONResponse({"error": {"message": "limit"}}, 429, headers={"retry-after": "600"})
             await asyncio.sleep(self.stt_delay)
             text = self.transcripts.popleft() if self.transcripts else self.default_transcript
-            return {"text": text, "language": self.languages.popleft() if self.languages else "Arabic", "segments": [{"text": text, "no_speech_prob": 0.01, "avg_logprob": -0.2}]}
+            out = {"text": text, "language": self.languages.popleft() if self.languages else "Arabic", "segments": [{"text": text, "no_speech_prob": 0.01, "avg_logprob": -0.2}]}
+            return JSONResponse(out, headers={"x-ratelimit-remaining-requests": str(self.hearing_left)})
 
         @app.post("/{where}/v1/chat/completions")
         async def chat(where: str, request: Request):

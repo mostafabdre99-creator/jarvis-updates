@@ -51,10 +51,11 @@ async def _fish(core, model: str) -> float | None:
 async def _backup() -> float | None:
     started = time.perf_counter()
     try:
-        await backup_voice.synth(LINE)
-        return time.perf_counter() - started
+        async for _ in backup_voice.speak(LINE):
+            return time.perf_counter() - started
     except ServiceError:
-        return None
+        pass
+    return None
 
 
 async def run(core) -> tuple[list[dict], str]:

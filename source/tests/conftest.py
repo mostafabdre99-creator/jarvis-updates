@@ -104,8 +104,8 @@ async def make(mock, tmp_path, monkeypatch):
         await asyncio.sleep(0.05)
         if mock.backup_down:
             raise ServiceError("الصوت الاحتياطي", "تعذر")
-        return tone(0.3)
-    monkeypatch.setattr(backup_voice, "synth", backup)
+        yield tone(0.3)
+    monkeypatch.setattr(backup_voice, "speak", backup)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))

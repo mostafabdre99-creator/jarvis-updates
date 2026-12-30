@@ -120,7 +120,7 @@ class Phrases:
                 self.wanted = [t for t in self.wanted if not self.get(t)]
                 # حتى دون جمل ناقصة: إن كان Fish بطيئًا نعيد قياسه من حين إلى آخر
                 await asyncio.sleep(5)
-                if text is None and ready() and self.health and self.health.misses and self.health.good and not busy():
+                if text is None and ready() and self.health and self.health.probe_due and not busy():
                     await self._make(PROBE)
                 continue
             while busy():

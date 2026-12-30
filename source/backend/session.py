@@ -17,7 +17,7 @@ from .fish_client import SAMPLE_RATE, SpeechStream
 from .groq_client import ToolCall
 from .registry import ToolContext, ToolError
 from .speech import Speaker
-from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, language_of, parse_yes_no, sounds_finished
+from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, language_of, normalize, parse_yes_no, sounds_finished
 from .vad import Segmenter, load_vad
 from .voiceprint import LEVELS, SAMPLES_NEEDED
 
@@ -28,6 +28,8 @@ CONFIRM_TIMEOUT = 60.0
 MAX_TOOL_ROUNDS = 6
 FILLER_AFTER = 0.95   # إن لم يبدأ الرد خلالها قلنا "لحظة" من الصوت المحفوظ
 CONTINUE_WITHIN = 1.5
+HUSH = {"اسكت", "اسكت خلاص", "بس خلاص", "كفايه", "كفايه كده", "shut up", "be quiet", "quiet"}
+HALT = {"وقف", "توقف", "بس", "خلاص", "ستوب", "stop", "stop it", "enough"}
 ENROLL_LINES = ("جارفيس", "يا جارفيس، كم الساعة؟", "أنا صاحب هذا الجهاز، وهذا صوتي الطبيعي", "جارفيس، افتح يوتيوب وارفع الصوت قليلًا")
 
 
@@ -68,6 +70,7 @@ class Session:
         self._tts_notice = False
         self.frame: asyncio.Future | None = None
         self.camera_on = False
+        self.cut_at = 0.0                # متى قوطع آخر مرة وهو يتكلم
         self._send_lock = asyncio.Lock()
 
     # ---------- الإرسال ----------
@@ -181,6 +184,9 @@ class Session:
             if answer is not None:
                 self._resolve(answer)
                 return
+            if len(text.split()) <= 2 and not quick.match_all(text, self.core.knows_app):
+                await self.send("error", message="لم أفهم جوابك. قل نعم أو لا." if self.language == "ar" else "Please say yes or no.")
+                return   # السؤال ما زال مفتوحًا؛ كلمة لم نفهمها ليست رفضًا ولا موافقة
             self._resolve(False)
         self.carry = self.last_pcm = b""
         await self.interrupt()
@@ -198,7 +204,7 @@ class Session:
                 await self._speech_started()
             elif kind == "pause":
                 self._drop_speculative()
-                if not self.carry:
+                if not self.carry and self.core.groq.spare_hearing:
                     self.speculative = asyncio.create_task(
                         self._transcribe(pcm, True) if self.segment_active else self._if_called(pcm))
                     self.speculative.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -510,6 +516,8 @@ class Session:
 
     async def interrupt(self, notify: bool = True) -> None:
         """يوقف الصوت أولًا، ثم يلغي التوليد الجاري."""
+        if self.state in ("speaking", "thinking"):
+            self.cut_at = time.monotonic()
         self._resolve(False)
         if notify:
             await self._stop_audio()
@@ -647,7 +655,11 @@ class Session:
         self.language = language_of(text)
         await self.set_state("thinking")
         await self.send("transcript", text=text)
-        if instant := quick.match_all(text, self.core.knows_app, self.core.here):
+        word = normalize(text)
+        if word in HUSH or (word in HALT and time.monotonic() - self.cut_at < 5):
+            await self.set_state("idle")   # "جارفيس، وقف" وهو يتكلم تعني اسكت، لا أوقف الموسيقى
+            return
+        if instant := quick.match_all(text, self.core.knows_app, self.core.here, self.core.is_open):
             return await self._run_quick(text, instant)
         convo.messages.append({"role": "user", "content": text})
         filler = self._spawn(self._filler(ended))
@@ -829,7 +841,7 @@ class Session:
                 if tool and tool.notice and not self.spoken and "filler" not in self.timing:
                     self._say(tool.notice[0 if self.language == "ar" else 1])
                 results[c.id] = await self.core.registry.execute(c.name, c.arguments, ctx)
-                log.info("أداة %s: %s", c.name, "نجحت" if results[c.id]["ok"] else results[c.id].get("error"))
+                log.info("أداة %s%s: %s", c.name, f" {c.arguments[:60]}" if c.name == "media_control" else "", "نجحت" if results[c.id]["ok"] else results[c.id].get("error"))
                 await self.send("tool_result", id=c.id, name=c.name, ok=results[c.id]["ok"])
                 r = results[c.id]
                 await self._show_list(r.get("result"))

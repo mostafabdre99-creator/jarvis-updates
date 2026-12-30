@@ -41,7 +41,7 @@ def _confirm(ctx, args):
     if args.get("site") or args.get("search"):
         return None
     app, _ = pick(ctx, args["name"])
-    if app and app.loose:
+    if app and app.loose and not apps_module.trusted(ctx.db, app.target):
         return f"{app.name} ملف تشغيل غير مثبت كبرنامج، ومكانه {app.target}. هل أشغله؟"
     return None
 
@@ -80,6 +80,8 @@ def open_item(ctx, name, site=False, search="", browser=None, new_tab=False):
     if app:
         try:
             apps_module.launch(app.target)
+            if app.loose:
+                apps_module.trust(ctx.db, app.target)   # وافق عليه الآن، فلا نسأل عنه كل مرة
         except OSError:
             raise ToolError(f"تعذر تشغيل {app.name}.")
         return {"opened": app.name, "kind": "app"}
@@ -91,43 +93,54 @@ def open_item(ctx, name, site=False, search="", browser=None, new_tab=False):
     raise ToolError(f"لم أجد برنامجًا أو لعبة باسم {name} على هذا الجهاز.")
 
 
+PAGE = {normalize(x) for x in ("tab", "page", "الصفحة", "صفحة", "التبويب", "التاب", "الصفحة دي", "الموقع")}
+_OURS = ("explorer", "jarvis", "textinputhost", "applicationframehost")
+
+
 def _windows():
-    """(عنوان النافذة، اسم البرنامج، المقبض) لكل نافذة ظاهرة."""
-    import ctypes
-    from ctypes import wintypes
-
-    import psutil
-    user, out = ctypes.windll.user32, []
-    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def each(hwnd, _):
-        n = user.GetWindowTextLengthW(hwnd)
-        if n and user.IsWindowVisible(hwnd):
-            buf, pid = ctypes.create_unicode_buffer(n + 1), wintypes.DWORD()
-            user.GetWindowTextW(hwnd, buf, n + 1)
-            user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            try:
-                out.append((buf.value, psutil.Process(pid.value).name().rsplit(".", 1)[0], hwnd))
-            except psutil.Error:
-                pass
-        return True
-    user.EnumWindows(proto(each), 0)
-    return [w for w in out if w[1].lower() not in ("explorer", "jarvis", "textinputhost", "applicationframehost") or w[0] not in ("Program Manager", "Jarvis")]
+    from backend import win
+    return [w for w in win.windows() if w.exe not in _OURS or w.title not in ("Program Manager", "Jarvis")]
 
 
-@tool("close_app", "Close a running app or game window politely (it may ask the user to save).", {"name": {"type": "string"}}, ["name"],
+def find_window(name, wins=None):
+    """(النافذة، هل المقصود صفحة داخل متصفح؟) أو None."""
+    wins = _windows() if wins is None else wins
+    key = normalize(name)
+    browsers = [w for w in wins if w.exe in tabs.EXES and not w.minimized]
+    if key in PAGE:
+        return (browsers[0], True) if browsers else None
+    if site := web.SITE_NAMES.get(key):
+        if w := next((w for w in browsers if tabs.site_of_title(w.title) == site), None):
+            return w, True
+    best = {}
+    for source in ("title", "exe"):
+        for score, i in rank(name, [getattr(w, source) for w in wins]):
+            if score >= 0.8 and score > best.get(i, (0, ""))[0]:
+                best[i] = score, source
+    if not best:
+        return None
+    i = max(best, key=lambda k: best[k][0])
+    asked_browser = web.BROWSER_NAMES.get(key) is not None
+    return wins[i], wins[i].exe in tabs.EXES and not asked_browser
+
+
+@tool("close_app", "Close a running app or game politely, or a website's tab, or the current browser tab (name='tab').", {"name": {"type": "string"}}, ["name"],
       say=lambda a, r, ar: f"أغلقت {r['closed']}." if ar else f"Closed {r['closed']}.")
 def close_app(ctx, name):
     if sys.platform != "win32":
         raise ToolError("إغلاق البرامج متاح على Windows فقط.")
-    import ctypes
-    wins = _windows()
-    best = {}
-    for source in (0, 1):
-        for score, i in rank(name, [w[source] for w in wins]):
-            best[i] = max(score, best.get(i, 0))
-    if not best or max(best.values()) < 0.8:
+    from backend import win
+    found = find_window(name)
+    site = web.SITE_NAMES.get(normalize(name))
+    if not found and site and tabs.reuse(site, web.SITES[site]["url"], None, False):
+        found = find_window(name)   # كان في تبويب خلفي، وصار أمامنا
+    if not found:
         raise ToolError(f"لا أرى نافذة مفتوحة باسم {name}.")
-    title, _, hwnd = wins[max(best, key=best.get)]
-    ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE: كأن المستخدم ضغط ×
-    return {"closed": title[:60]}
+    w, page = found
+    if page:   # صفحة واحدة، لا المتصفح كله بكل ما فيه
+        if not win.focus(w.hwnd) or win.title(w.hwnd) != w.title:
+            raise ToolError("لم أستطع الوصول إلى الصفحة لأغلقها.")
+        win.press("ctrl+w")
+        return {"closed": name if normalize(name) not in PAGE else "الصفحة" if ctx.language == "ar" else "the page"}
+    win.user32.PostMessageW(w.hwnd, 0x0010, 0, 0)  # WM_CLOSE: كأن المستخدم ضغط ×
+    return {"closed": name if len(name) < 40 else w.title[:40]}

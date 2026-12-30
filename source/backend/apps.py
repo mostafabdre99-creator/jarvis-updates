@@ -203,6 +203,25 @@ class AppIndex:
         return out
 
 
+def _stamp(target: str) -> str:
+    try:
+        info = os.stat(target)
+        return f"{info.st_size}-{int(info.st_mtime)}"
+    except OSError:
+        return ""
+
+
+def trusted(db, target: str) -> bool:
+    """ملف تشغيل وافق عليه المستخدم من قبل ولم يتغير منذ ذلك."""
+    row = db.one("SELECT value FROM meta WHERE key=?", f"trusted:{target.lower()}") if db else None
+    return bool(row and row["value"] and row["value"] == _stamp(target))
+
+
+def trust(db, target: str) -> None:
+    if db and (stamp := _stamp(target)):
+        db.run("INSERT OR REPLACE INTO meta VALUES(?,?)", f"trusted:{target.lower()}", stamp)
+
+
 def launch(target: str) -> None:
     if sys.platform == "win32":
         if target.startswith("shell:AppsFolder\\"):

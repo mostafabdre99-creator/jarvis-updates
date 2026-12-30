@@ -35,10 +35,31 @@ async def test_understands_each_sentence_language(make, mock):
 async def test_wrong_language_is_heard_again_in_arabic(make, mock):
     c = await (await make())()
     mock.transcripts.extend(["كم ساعته", "جارفيس كم الساعة"])
-    mock.languages.extend(["Persian", "Arabic"])
+    mock.languages.extend(["German", "Arabic"])
     await c.say()
     await c.wait("audio_end")
     assert mock.stt_forms[1]["language"] == "ar" and "الساعة" in c.text()
+
+
+async def test_arabic_called_urdu_is_not_heard_twice(make, mock):
+    c = await (await make())()
+    mock.transcripts.extend(["جارفيس كم الساعة"])
+    mock.languages.extend(["Urdu"])
+    await c.say()
+    await c.wait("audio_end")
+    assert mock.stt_calls == 1
+
+
+async def test_too_large_for_one_model_moves_on(make, mock):
+    connect = await make(gemini_api_key="k")
+    for m in connect.core.groq.chat_models:
+        if m.provider == "gemini":
+            m.base = port(connect) + "/gemini/v1"
+    mock.replies.extend([413, 413])
+    c = await connect()
+    await c.send("text", text="احكيلي حاجة")
+    await c.wait("response_end")
+    assert c.text() == mock.default_reply and not [e for e in c.events if e["type"] == "error"]
 
 
 async def test_model_told_which_language(make, mock):

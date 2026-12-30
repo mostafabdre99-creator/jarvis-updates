@@ -19,7 +19,7 @@ START_WAIT = 1.5      # أقصى انتظار لأول صوت
 GAP_WAIT = 1.0        # أقصى صمت بين الجمل بعد أن يبدأ الكلام
 AHEAD = 2             # جمل تُولَّد مسبقًا؛ Fish يسمح بخمسة طلبات متزامنة
 MISSES = 2            # تأخران متتاليان = نبدأ بالاحتياطي مباشرة
-RETRY_AFTER = 180.0
+RETRY_AFTER = 300.0   # بين قياس وآخر في الخلفية. المستخدم نفسه لا ينتظر تجربة جديدة أبدًا
 _closing: set[asyncio.Task] = set()
 
 
@@ -27,11 +27,11 @@ class Health:
     """هل يرد Fish في الوقت المناسب؟ يُحدَّث من الردود ومن التوليد الخلفي."""
 
     def __init__(self) -> None:
-        self.misses, self.slow_until, self.last_ms = 0, 0.0, None
+        self.misses, self.good, self.last_ms, self.probe_at = 0, True, None, 0.0
 
     @property
-    def good(self) -> bool:
-        return time.monotonic() >= self.slow_until
+    def probe_due(self) -> bool:
+        return not self.good and time.monotonic() >= self.probe_at
 
     def hit(self, seconds: float) -> None:
         self.last_ms = round(seconds * 1000)
@@ -39,14 +39,14 @@ class Health:
             return self.miss(certain=True)
         if not self.good:
             log.info("عاد صوت Fish سريعًا (%d مللي ثانية)", self.last_ms)
-        self.misses, self.slow_until = 0, 0.0
+        self.misses, self.good = 0, True
 
     def miss(self, certain: bool = False) -> None:
         self.misses += 1
         if certain or self.misses >= MISSES:
             if self.good:
                 log.info("Fish بطيء الآن، نستخدم الصوت الاحتياطي مؤقتًا")
-            self.slow_until = time.monotonic() + RETRY_AFTER
+            self.good, self.probe_at = False, time.monotonic() + RETRY_AFTER
 
 
 class _Part:
@@ -79,7 +79,8 @@ class _Part:
 
         async def run(chunks=self.chunks) -> None:
             try:
-                chunks.put_nowait(await backup_voice.synth(self.text))
+                async for pcm in backup_voice.speak(self.text):
+                    chunks.put_nowait(pcm)
                 chunks.put_nowait(None)
             except ServiceError as e:
                 chunks.put_nowait(e)

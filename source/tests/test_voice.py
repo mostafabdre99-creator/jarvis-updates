@@ -1,6 +1,13 @@
 """الصوت لا يتأخر أبدًا: حد أقصى لانتظار Fish، ثم الاحتياطي."""
 import asyncio
 import time
+from pathlib import Path
+
+import pytest
+
+from backend import backup_voice
+from backend.errors import ServiceError
+from backend.speech import Health
 
 THREE = "الجملة الأولى هنا. والجملة الثانية هنا. والجملة الثالثة هنا."
 
@@ -96,3 +103,60 @@ async def test_background_measures_speed_and_saves_wanted_lines(make, mock):
     assert not connect.core.health.good
     await task
     assert p.get("فتحت لعبة.")  # البطء لا يمنع حفظها لتُشغَّل فورًا لاحقًا
+
+
+# ---------- الصوت الاحتياطي نفسه ----------
+MP3 = (Path(__file__).parent / "tone.mp3").read_bytes()
+
+
+def _serve(monkeypatch, *plans):
+    """كل خطة لمحاولة: ثوانٍ قبل أول بايت، أو خطأ."""
+    plans, opened = list(plans), []
+
+    async def mp3(text):
+        plan = plans.pop(0)
+        opened.append(plan)
+        if isinstance(plan, Exception):
+            raise plan
+        await asyncio.sleep(plan)
+        for i in range(0, len(MP3), 720):
+            yield MP3[i:i + 720]
+            await asyncio.sleep(0.01)
+    monkeypatch.setattr(backup_voice, "_mp3", mp3)
+    return opened
+
+
+async def _collect():
+    started, parts, first = time.monotonic(), [], None
+    async for p in backup_voice.speak("جملة"):
+        first = first or time.monotonic() - started
+        parts.append(p)
+    return first, parts
+
+
+async def test_backup_starts_before_sentence_is_complete(monkeypatch):
+    _serve(monkeypatch, 0)
+    first, parts = await _collect()
+    assert len(parts) > 2 and first < 0.35
+    assert abs(len(b"".join(parts)) / 48000 - 1.2) < 0.25        # بلا صمت البداية والنهاية
+
+
+async def test_stuck_or_failed_connection_is_replaced(monkeypatch):
+    monkeypatch.setattr(backup_voice, "HEDGE", 0.2)
+    opened = _serve(monkeypatch, 30, 0)
+    first, _ = await _collect()
+    assert first < 0.8 and len(opened) == 2
+    _serve(monkeypatch, OSError("x"), 0)
+    assert (await _collect())[1]
+    _serve(monkeypatch, OSError("x"), OSError("y"))
+    with pytest.raises(ServiceError):
+        await _collect()
+
+
+def test_user_never_waits_for_a_new_trial():
+    h = Health()
+    h.miss(certain=True)
+    h.probe_at = 0
+    assert h.probe_due and not h.good
+    h.hit(0.4)
+    assert h.good

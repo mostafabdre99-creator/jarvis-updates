@@ -55,11 +55,13 @@ def chat_models(s: Settings) -> list[Model]:
         out.append(Model(s.custom_model, "custom", s.custom_base_url, s.custom_api_key))
     if s.groq_api_key:
         out += [Model(m, "groq", s.groq_base_url, s.groq_api_key) for m in
-                dict.fromkeys([s.groq_llm_model, "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])]
+                dict.fromkeys([s.groq_llm_model, "openai/gpt-oss-20b"])]
     if s.gemini_api_key:
         out += [Model(m, "gemini", s.gemini_base_url, s.gemini_api_key, True) for m in ("gemini-3.8-flash", "gemini-3.5-flash-lite")]
     if s.nvidia_api_key:
         out.append(Model("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", s.nvidia_base_url, s.nvidia_api_key))
+    if s.groq_api_key:   # حده للطلب الواحد صغير، فهو آخر ما نجربه
+        out.append(Model("qwen/qwen3.8-27b", "groq", s.groq_base_url, s.groq_api_key))
     return out
 
 

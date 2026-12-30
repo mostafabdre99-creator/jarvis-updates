@@ -80,7 +80,8 @@ _NEW_TAB = re.compile(r" (?:في|ب|علي|in)? ?(?:a )?(?:(?:صفحه|تبوي�
 _HERE = re.compile(r" (?:هنا|في نفس (?:الصفحه|المكان|التبويب|الموقع)|في (?:الصفحه|الموقع) (?:دي|ده|دا)|here|on this (?:page|site))(?= |$)")
 
 
-def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here: Callable[[], str | None] = lambda: None) -> list[Quick] | None:
+def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here: Callable[[], str | None] = lambda: None,
+              is_open: Callable[[str], bool] = lambda n: False) -> list[Quick] | None:
     """أمر واحد أو عدة أوامر: "افتح بريف ودور على كذا ووطي الصوت". كلها مفهومة، أو نترك الجملة للنموذج.
 
     here: الموقع المفتوح أمام المستخدم الآن. "ابحث عن كذا" دون مكان تعني البحث فيه.
@@ -99,6 +100,10 @@ def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here
                 return [Quick("open_item", {"name": site, "search": m[1]})]
     if one := match(text, find_app):
         return [one]
+    if m := re.fullmatch(rf"(?:اقفل|قفل|اقفلي|اقفل لي|اغلق|سكر|close|exit|quit) (?:(?:ال)?(?:برنامج|لعبه|موقع|تطبيق|صفحه) )?(.+?){_TAIL}", plain):
+        page = m[1] in ("الصفحه", "التبويب", "التاب", "الصفحه دي", "التاب ده", "tab", "the tab", "this tab", "the page", "this page")
+        if page or is_open(m[1]):
+            return [Quick("close_app", {"name": "tab" if page else m[1]}, None, False)]
     parts = [p for p in _JOIN.split(normalize(text)) if p.strip()]
     if not 2 <= len(parts) <= 4:
         return None
@@ -146,13 +151,13 @@ def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick
     if m := full(r"(?:(?P<on>افتح|شغل|open|turn on|start)|(?P<off>اقفل|قفل|اغلق|اطفي|طفي|close|turn off|stop)) (?:ال)?(?:كاميرا|كاميره|the camera|camera)"):
         return Quick("camera", {"on": bool(m["on"])}, None, False)
     simple = [
-        (rf"(?:علي|عل|ارفع|زود|زد) {_VOL}|(?:volume up|louder|turn (?:it|the volume) up|raise the volume)", "volume_up", "رفعت الصوت.", "Volume up."),
-        (rf"(?:وطي|اخفض|خفض|قلل|نزل) {_VOL}|(?:volume down|quieter|turn (?:it|the volume) down|lower the volume)", "volume_down", "خفضت الصوت.", "Volume down."),
+        (rf"(?:علي|عل|ارفع|زود|زد|اعلي) (?:درجه |مستوي )?(?:{_VOL}|شويه|كمان|كمان شويه|اكتر)|{_VOL} (?:واطي|منخفض)|(?:خلي )?{_VOL} اعلي|(?:volume up|louder|turn (?:it|the volume) up|raise the volume)", "volume_up", "رفعت الصوت.", "Volume up."),
+        (rf"(?:وطي|اخفض|خفض|قلل|نزل|اوطي) (?:درجه |مستوي )?(?:{_VOL}|شويه|كمان|كمان شويه|اكتر)|{_VOL} (?:عالي|مرتفع)(?: (?:اوي|جدا))?|(?:خلي )?{_VOL} اوطي|(?:volume down|quieter|turn (?:it|the volume) down|lower the volume)", "volume_down", "خفضت الصوت.", "Volume down."),
         (rf"(?:اكتم|كتم) {_VOL}|mute(?: the sound)?", "mute", "كتمت الصوت.", "Muted."),
         (rf"(?:رجع|الغ كتم|الغي كتم|الغاء كتم) {_VOL}|unmute(?: the sound)?", "unmute", "عاد الصوت.", "Unmuted."),
-        (r"(?:(?:شغل |هات )?(?:الاغنيه|المقطع|الفيديو) )?(?:التاليه|التالي|اللي بعدها|اللي بعده)|(?:next|skip)(?: song| track)?", "next", "التالي.", "Next."),
-        (r"(?:(?:شغل |هات )?(?:الاغنيه|المقطع|الفيديو) )?(?:السابقه|السابق|اللي قبلها|اللي قبله)|previous(?: song| track)?", "previous", "السابق.", "Previous."),
-        (r"(?:وقف|اوقف|كمل|شغل) (?:الاغنيه|الموسيقي|الفيديو|الاغاني|المزيكا)|(?:pause|play|resume)(?: the)?(?: music| song| video)?", "play_pause", "حاضر.", "Done."),
+        (r"(?:(?:شغل |هات |شغلي |هاتلي )?(?:الاغنيه |المقطع |الفيديو )?)(?:التاليه|التالي|اللي بعدها|اللي بعده|اللي بعديه)|(?:غير|اقلب|عدي) (?:الاغنيه|الفيديو|المقطع)|(?:next|skip)(?: song| track)?", "next", "التالي.", "Next."),
+        (r"(?:(?:شغل |هات |رجع )?(?:الاغنيه |المقطع |الفيديو )?)(?:السابقه|السابق|اللي قبلها|اللي قبله|اللي فاتت|اللي فات)|previous(?: song| track)?", "previous", "السابق.", "Previous."),
+        (r"(?:وقف|اوقف|كمل|شغل|كملي|وقفلي) (?:الاغنيه|الموسيقي|الفيديو|الاغاني|المزيكا|المقطع|الفيلم|المسلسل|التشغيل)|وقف|وقفه|وقفها|كمل|كمله|كملها|كمل تشغيل|ستوب|(?:pause|play|resume)(?: the)?(?: music| song| video)?", "play_pause", "حاضر.", "Done."),
     ]
     for pattern, action, a, e in simple:
         if full(pattern):

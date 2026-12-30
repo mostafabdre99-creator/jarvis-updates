@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import logging
+import re
 import time
 import wave
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ import httpx
 
 from .config import Settings
 from . import providers
+from .text import is_arabic
 from .errors import ServiceError, describe, parse_retry_after
 
 log = logging.getLogger("jarvis.groq")
@@ -78,6 +80,7 @@ class GroqClient:
         self.cooling: dict[str, float] = {}
         self.used_at = 0.0
         self.last_model: providers.Model | None = None
+        self.hearing_left: dict[str, int] = {}
 
     @property
     def _headers(self) -> dict:
@@ -131,8 +134,10 @@ class GroqClient:
                 except ServiceError as e:
                     # أول خطأ هو الأهم للمستخدم؛ لا نستبدله بخطأ خدمة احتياطية
                     error = e if error is None or error.status == 429 else error
-                    if e.status == 429:
-                        self.cooling[name(m)] = time.monotonic() + min(e.retry_after if e.retry_after is not None else 15, 600)
+                    if e.status == 413:   # الطلب أكبر من حد هذا النموذج وحده: التالي قد يتسع له
+                        self.cooling[name(m)] = time.monotonic() + 60
+                    elif e.status == 429:
+                        self.cooling[name(m)] = time.monotonic() + min(e.retry_after if e.retry_after is not None else 15, 3600)
                         log.info("بلغ %s حده، ننتقل إلى نموذج آخر", name(m))
                     elif e.status is not None and e.status < 500:
                         other = [x for x in models[n + 1:] if getattr(x, "provider", "") != getattr(m, "provider", "")]
@@ -149,6 +154,18 @@ class GroqClient:
                 break
             await asyncio.sleep(max(0.15, wait))
         raise error or ServiceError("Groq", describe("Groq", 429), 429)
+
+    def out_message(self, what: str, retry: float | None) -> str:
+        """رسالة تقول متى يعود وما الحل، لا "انتظر قليلًا" لحد يومي."""
+        if not retry or retry < 90:
+            return describe("Groq", 429)
+        when = f"{round(retry / 60)} دقيقة" if retry < 3600 else f"{retry / 3600:.0f} ساعة"
+        return f"خلص حد {what} المجاني في Groq، ويعود بعد {when} تقريبًا. لأكمل دون توقف ضع مفتاح Gemini المجاني في الإعدادات، تحت عقول احتياطية."
+
+    @property
+    def spare_hearing(self) -> bool:
+        """التخمين أثناء السكتات يسرّع الرد لكنه يستهلك طلبات. نوقفه حين يقترب الحد اليومي."""
+        return not self.hearing_left or max(self.hearing_left.values()) > 40
 
     async def warm(self) -> None:
         """يفتح الاتصال قبل الحاجة إليه، فنوفر زمن المصافحة."""
@@ -180,17 +197,25 @@ class GroqClient:
                 raise ServiceError("Groq", "انقطع الاتصال بـ Groq أثناء تحويل الكلام.") from e
             if r.status_code != 200:
                 raise self._error(r)
+            try:   # كم بقي من سمع اليوم لهذا النموذج
+                self.hearing_left[model] = int(r.headers["x-ratelimit-remaining-requests"])
+            except (KeyError, ValueError):
+                pass
             return r.json()
 
         try:
             data = await self._first_free(self.stt_models, lambda m: once(m, forced))
             heard = str(data.get("language") or "").lower()
-            if not forced and heard and heard not in ("arabic", "english", "ar", "en"):
+            # الفارسية والأردية تُكتبان بحروف عربية: إن خلا النص من حروفهما الخاصة فهو عربي فهمه صحيحًا
+            arabic_script = heard in ("urdu", "persian", "ur", "fa") and is_arabic(data.get("text", "")) and not re.search("[ٹڈڑںےپچژگکیہھ]", data["text"])
+            if not forced and heard and heard not in ("arabic", "english", "ar", "en") and not arabic_script:
                 # جملة قصيرة ظنها لغة أخرى. نعيدها بالعربية، إلا إن كُتبت بحروف لاتينية مفهومة
                 log.info("ظنها لغة أخرى (%s)، نعيدها بالعربية", heard)
                 data = await self._first_free(self.stt_models, lambda m: once(m, "ar"))
         except ServiceError as e:
-            if e.status != 429 or not self.s.gemini_api_key or name != "speech.wav":
+            if e.status == 429 and not self.s.gemini_api_key:
+                raise ServiceError("Groq", self.out_message("السمع", e.retry_after), 429, e.retry_after) from e
+            if e.status != 429 or name != "speech.wav":
                 raise
             return await self._hear_with_gemini(wav)
         text = clean_transcript(data)
@@ -249,7 +274,12 @@ class GroqClient:
             self.last_model = m
             return r
 
-        r = await self._first_free(models or self.chat_models, connect)
+        try:
+            r = await self._first_free(models or self.chat_models, connect)
+        except ServiceError as e:
+            if e.status == 429 and models is None and not (self.s.gemini_api_key or self.s.nvidia_api_key or self.s.custom_model):
+                raise ServiceError("Groq", self.out_message("التفكير", e.retry_after), 429, e.retry_after) from e
+            raise
         calls: dict[int, ToolCall] = {}
         logged = False
         try:

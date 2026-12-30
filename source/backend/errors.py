@@ -25,6 +25,8 @@ def describe(service: str, status: int, detail: str = "") -> str:
         return f"{service} رفضت الطلب: لا توجد صلاحية."
     if status == 429:
         return f"تجاوزنا حد الطلبات في {service}. انتظر قليلًا ثم أعد المحاولة."
+    if status == 413:
+        return f"الطلب أكبر من المسموح في {service} الآن. أعد المحاولة بعد دقيقة."
     if status >= 500:
         return f"خدمة {service} غير متاحة حاليًا."
     return f"خطأ من {service} ({status}). {detail[:160]}".strip()
