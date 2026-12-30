@@ -2,17 +2,20 @@ import json
 import logging
 
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
 
-from backend import quick
+from backend import apps, quick, web
 from backend.config import RedactingFormatter, Settings, static_issues
 from backend.conversation import Conversation
 from backend.db import DB
 from backend.errors import ServiceError, with_retry
 from backend.groq_client import clean_transcript
+from backend.fileindex import FileIndex
+from backend.names import rank
 from backend.registry import Registry, ToolContext
 from backend.text import SentenceSplitter, WakeWord, is_echo, parse_yes_no
 from backend.voiceprint import Voiceprint
@@ -119,7 +122,7 @@ async def call(reg, ctx, tool_name, /, **args):
 async def test_all_tools_registered(reg):
     assert set(reg.tools) == {"get_time", "get_weather", "reminders", "notes", "todos", "open_item",
                               "system_status", "media_control", "memory",
-                              "web_search", "daily_brief", "files", "power", "read_clipboard"}
+                              "web_search", "daily_brief", "find_files", "open_number", "close_app", "power", "read_clipboard"}
 
 
 async def test_delete_requires_approval(reg, ctx):
@@ -156,7 +159,7 @@ async def test_memory_refuses_secrets(reg, ctx, text):
 async def test_memory_survives_restart(reg, ctx, tmp_path):
     await call(reg, ctx, "memory", action="save", content="اسم المستخدم أحمد")
     convo = Conversation(Settings(), DB(tmp_path / "t.db"))
-    assert "اسم المستخدم أحمد" in convo.system_prompt()
+    assert "اسم المستخدم أحمد" in convo.context()
     assert "{ASSISTANT_NAME}" not in convo.system_prompt()
 
 
@@ -166,13 +169,6 @@ async def test_bad_arguments(reg, ctx):
     assert not (await call(reg, ctx, "notes", action="drop"))["ok"]
     assert not (await call(reg, ctx, "open_item", name="C:/evil.exe"))["ok"]
     assert not (await call(reg, ctx, "reminders", action="add", text="x", at="2020-01-01T10:00"))["ok"]
-
-
-async def test_launcher_opens_only_allowlisted(reg, ctx, monkeypatch):
-    opened = []
-    monkeypatch.setattr("webbrowser.open", lambda u: opened.append(u) or True)
-    assert (await call(reg, ctx, "open_item", name="youtube", search="a&b=c"))["ok"]
-    assert opened == ["https://www.youtube.com/results?search_query=a%26b%3Dc"]
 
 
 async def test_time_and_status(reg, ctx):
@@ -204,7 +200,7 @@ async def test_conversation_compacts():
 
 
 # ---------- 1.3 ----------
-NAMES = {"youtube", "chrome", "settings"}
+INSTALLED = {"ماين كرافت", "discord"}.__contains__
 
 
 @pytest.mark.parametrize("text,tool,args", [
@@ -213,11 +209,13 @@ NAMES = {"youtube", "chrome", "settings"}
     ("علّي الصوت شوية", "media_control", {"action": "volume_up"}), ("اخفض الصوت من فضلك", "media_control", {"action": "volume_down"}),
     ("خلي الصوت ٥٠", "media_control", {"action": "set_volume", "value": 50}), ("set volume to 30 percent", "media_control", {"action": "set_volume", "value": 30}),
     ("اكتم الصوت", "media_control", {"action": "mute"}), ("الأغنية اللي بعدها", "media_control", {"action": "next"}),
-    ("افتح يوتيوب", "open_item", {"name": "youtube"}), ("open Chrome please", "open_item", {"name": "chrome"}),
+    ("افتح يوتيوب", "open_item", {"name": "يوتيوب", "site": True}), ("open Chrome please", "open_item", {"name": "chrome"}),
+    ("افتح ماين كرافت", "open_item", {"name": "ماين كرافت"}), ("دور على سماعات في بريف", "open_item", {"name": "google", "search": "سماعات", "browser": "brave"}),
+    ("افتح التاني", "open_number", {"number": 2}),
     ("مؤقت 5 دقائق", "reminders", {"action": "add", "text": "انتهى مؤقت 5 دقائق", "in_seconds": 300}),
 ])
 def test_quick_commands(text, tool, args):
-    q = quick.match(text, NAMES)
+    q = quick.match(text, INSTALLED)
     assert q and (q.tool, q.args) == (tool, args)
 
 
@@ -226,7 +224,7 @@ def test_quick_commands(text, tool, args):
     "ما رأيك في الصوت", "افتح الباب", "احذف كل الملاحظات", "why is the volume up", "فكرني الساعة خمسة",
 ])
 def test_quick_leaves_the_rest_to_the_model(text):
-    assert quick.match(text, NAMES) is None
+    assert quick.match(text, INSTALLED) is None
 
 
 def test_spoken_time():
@@ -236,21 +234,92 @@ def test_spoken_time():
     assert at(0, 0) == "الساعة الثانية عشرة تمامًا صباحًا" and at(13, 30) == "الساعة الواحدة والنصف مساءً"
 
 
-async def test_files_search_and_safe_open(reg, ctx, tmp_path, monkeypatch):
+def test_several_quick_commands_in_one_sentence():
+    q = quick.match_all("افتح بريف ودوّر على سعر الدولار ووطّي الصوت", INSTALLED)
+    assert [(x.tool, x.args) for x in q] == [("open_item", {"name": "google", "search": "سعر الدولار", "browser": "brave"}),
+                                             ("media_control", {"action": "volume_down"})]
+    assert quick.match_all("افتح يوتيوب واحذف الملاحظات", INSTALLED) is None
+
+
+@pytest.mark.parametrize("said,name", [("ماين كرافت", "Minecraft Launcher"), ("جي تي اي", "Grand Theft Auto V"), ("كاونتر سترايك", "Counter-Strike 2"),
+                                       ("زومبويد", "Project Zomboid"), ("سايبر بانك", "Cyberpunk 2077"), ("روكيت ليج", "Rocket League"), ("minecraft", "Minecraft Launcher")])
+def test_arabic_names_match_english(said, name):
+    games = ["Minecraft Launcher", "Grand Theft Auto V", "Counter-Strike 2", "Project Zomboid", "Cyberpunk 2077", "Rocket League", "Fortnite", "VALORANT", "Discord"]
+    score, i = rank(said, games)[0]
+    assert games[i] == name and score >= 0.85
+
+
+def test_unrelated_words_match_nothing():
+    for w in ("الباب", "الموضوع", "الدرج", "يوتيوب"):
+        assert not [s for s, _ in rank(w, ["Minecraft Launcher", "Fortnite", "Discord", "Steam"]) if s >= 0.85]
+
+
+def test_steam_epic_and_loose_games(tmp_path):
+    steam, lib = tmp_path / "Steam", tmp_path / "D"
+    (steam / "steamapps").mkdir(parents=True)
+    (lib / "steamapps").mkdir(parents=True)
+    (steam / "steamapps/libraryfolders.vdf").write_text(f'"0" {{ "path" "{lib}" }}')
+    (lib / "steamapps/appmanifest_108600.acf").write_text('"appid" "108600"\n"name" "Project Zomboid"')
+    (lib / "steamapps/appmanifest_228980.acf").write_text('"appid" "228980"\n"name" "Steamworks Common Redistributables"')
+    assert [(a.name, a.target) for a in apps.parse_steam(steam)] == [("Project Zomboid", "steam://rungameid/108600")]
+    epic = tmp_path / "epic"
+    epic.mkdir()
+    (epic / "a.item").write_text(json.dumps({"DisplayName": "Fortnite", "CatalogNamespace": "fn", "CatalogItemId": "4fe", "AppName": "Fortnite"}))
+    (epic / "b.item").write_text(json.dumps({"DisplayName": "Bad", "CatalogNamespace": "x&y", "CatalogItemId": "1", "AppName": "z"}))
+    assert [a.target for a in apps.parse_epic(epic)] == ["com.epicgames.launcher://apps/fn%3A4fe%3AFortnite?action=launch&silent=true"]
+    game = tmp_path / "F/Games/Hollow Knight"
+    game.mkdir(parents=True)
+    (game / "hollow_knight.exe").write_bytes(b"x" * 500)
+    (game / "UnityCrashHandler64.exe").write_bytes(b"x" * 900)
+    (game / "unins000.exe").write_bytes(b"x" * 900)
+    assert [(a.name, Path(a.target).name, a.loose) for a in apps.loose_games(tmp_path / "F", 1e18)] == [("Hollow Knight", "hollow_knight.exe", True)]
+
+
+class FakeApps:
+    def __init__(self, *found):
+        self.found = [apps.App(*f) for f in found]
+
+    def find(self, q):
+        return [(s, self.found[i]) for s, i in rank(q, [a.name for a in self.found])]
+
+
+async def test_open_apps_sites_and_ambiguity(reg, ctx, monkeypatch):
+    ran, urls = [], []
+    monkeypatch.setattr(apps, "launch", ran.append)
+    monkeypatch.setattr(web, "open_url", lambda u, b=None: urls.append((u, b)) or "brave")
+    ctx.apps = FakeApps(("Minecraft Launcher", "mc", "start"), ("Need for Speed Heat", "h", "steam"), ("Need for Speed Unbound", "u", "steam"), ("Old Game", "D:/g/old.exe", "loose"))
+    assert (await call(reg, ctx, "open_item", name="ماين كرافت"))["ok"] and ran == ["mc"]
+    r = (await call(reg, ctx, "open_item", name="Need for Speed"))["result"]
+    assert len(r["choices"]) == 2 and ran == ["mc"]
+    assert (await call(reg, ctx, "open_number", number=2))["ok"] and ran[-1] in ("h", "u")
+    assert (await call(reg, ctx, "open_item", name="Old Game"))["status"] == "not_approved" and len(ran) == 2
+    await call(reg, ctx, "open_item", name="يوتيوب", site=True, browser="brave")
+    await call(reg, ctx, "open_item", name="evil.example/steal?x=1", site=True)
+    assert urls[0] == ("https://www.youtube.com", "brave") and urls[1][0].startswith("https://www.google.com/search?q=evil.example%2F")
+    assert not (await call(reg, ctx, "open_item", name="لعبة غير موجودة إطلاقا"))["ok"]
+
+
+async def test_file_index_search_and_open(reg, ctx, tmp_path, monkeypatch):
     import tools.files as f
-    docs = tmp_path / "Documents"
-    docs.mkdir()
-    for n in ("تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx", "ميزانية.exe", ".secret.pdf"):
-        (docs / n).write_text("x")
-    monkeypatch.setattr(f.Path, "home", lambda: tmp_path)
+    root = tmp_path / "drive"
+    (root / "شغل/node_modules").mkdir(parents=True)
+    for n in ("شغل/تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx", "budget_final.docx", "setup.exe", "شغل/node_modules/ميزانية.js", "script.bat"):
+        (root / n).write_text("x")
+    idx = ctx.files = FileIndex(tmp_path / "home")
+    monkeypatch.setattr(idx, "refresh_recent", lambda: None)
+    idx.build([root])
     opened = []
-    monkeypatch.setattr(f, "open_path", opened.append)
-    r = (await call(reg, ctx, "files", action="search", query="ميزانيه"))["result"]
-    names = {x["name"]: x["id"] for x in r["results"]}
-    assert set(names) == {"تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx", "ميزانية.exe"}
-    assert not (await call(reg, ctx, "files", action="open", id=names["ميزانية.exe"]))["ok"] and not opened
-    assert (await call(reg, ctx, "files", action="open", id=names["ميزانية البيت.xlsx"]))["ok"] and opened[0].name == "ميزانية البيت.xlsx"
-    assert not (await call(reg, ctx, "files", action="open", id=99))["ok"]
+    monkeypatch.setattr(f, "open_path", lambda p: opened.append(p.name))
+    monkeypatch.setattr(apps, "launch", lambda t: opened.append(Path(t).name))
+    r = (await call(reg, ctx, "find_files", query="الميزانيه"))["result"]["list"]
+    assert {x["name"] for x in r} == {"تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx"}
+    assert (await call(reg, ctx, "find_files", query="بادجت", kind="document"))["result"]["list"][0]["name"] == "budget_final.docx"
+    assert (await call(reg, ctx, "find_files", query="budget", open=True))["result"] == {"opened": "budget_final.docx"}
+    await call(reg, ctx, "find_files", query="setup", open=True)
+    assert opened == ["budget_final.docx"] and (await call(reg, ctx, "open_number", number=1))["status"] == "not_approved"
+    await call(reg, ctx, "find_files", query="script")
+    assert not (await call(reg, ctx, "open_number", number=1))["ok"] and not (await call(reg, ctx, "open_number", number=9))["ok"]
+    assert opened == ["budget_final.docx"]
 
 
 async def test_power_needs_approval(reg, ctx, monkeypatch):

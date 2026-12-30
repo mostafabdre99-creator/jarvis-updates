@@ -30,6 +30,8 @@ class ToolContext:
     http: httpx.AsyncClient
     confirm: Confirm | None = None
     forget_conversation: Callable[[], None] = lambda: None
+    apps: Any = None    # فهرس البرامج
+    files: Any = None   # فهرس الملفات
 
 
 @dataclass
@@ -42,10 +44,14 @@ class Tool:
     confirm: Callable[[ToolContext, dict], str | None] | None = None
     timeout: float = 20
     notice: tuple[str, str] | None = None  # ما يقوله (عربي، إنجليزي) قبل أداة بطيئة
+    # (args, result, ar) -> جملة تُقال مباشرة بعد النجاح، فلا ننتظر النموذج ليصوغها. None = دع النموذج يصوغ
+    say: Callable[[dict, Any, bool], str | None] | None = None
 
     def schema(self) -> dict:
-        return {"type": "function", "function": {
-            "name": self.name, "description": self.description, "parameters": self.parameters}}
+        params = self.parameters
+        if self.say:  # يخبرنا النموذج إن بقيت خطوات، وإلا ننهي الرد فورًا
+            params = {**params, "properties": {**params["properties"], "more_steps": {"type": "boolean", "description": "true only if the request needs another tool after this"}}}
+        return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": params}}
 
 
 _registered: dict[str, Tool] = {}
@@ -53,10 +59,10 @@ _registered: dict[str, Tool] = {}
 
 def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None,
          confirm: Callable[[ToolContext, dict], str | None] | None = None, timeout: float = 20,
-         notice: tuple[str, str] | None = None):
+         notice: tuple[str, str] | None = None, say: Callable[[dict, Any, bool], str | None] | None = None):
     def wrap(fn):
         _registered[name] = Tool(name, description, {
-            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm, timeout, notice)
+            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm, timeout, notice, say)
         return fn
     return wrap
 

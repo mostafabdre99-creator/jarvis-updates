@@ -59,6 +59,7 @@ class SpeechStream:
         self.got_audio = False
         self._odd = b""
         self._finished = False
+        self.usable = True            # صالح لأن يُسند إليه رد، إن فُتح مسبقًا
         self._task = asyncio.create_task(self._run())
 
     def say(self, sentence: str) -> None:
@@ -97,6 +98,7 @@ class SpeechStream:
             except (OSError, WebSocketException, asyncio.TimeoutError, ServiceError) as e:
                 if isinstance(e, ServiceError) and e.status in (400, 401, 402, 403):
                     raise
+                self.usable = False
                 log.warning("تعذر بث Fish المباشر، ننتقل إلى HTTP: %s", type(e).__name__ if not isinstance(e, ServiceError) else e)
             for sentence in ([] if self.got_audio else sent):
                 await self._http(sentence)

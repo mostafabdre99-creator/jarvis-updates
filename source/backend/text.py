@@ -93,14 +93,18 @@ class WakeWord:
         return any(token == n or (len(n) > 5 and len(token) > 4 and token[0] == n[0] and _distance(token, n) <= 1)
                    for n in self.names)
 
-    def match(self, text: str) -> tuple[bool, str]:
-        """يعيد (هل نودي الاسم، بقية الكلام بدونه)."""
+    def _loose(self, token: str) -> bool:
+        token = token[2:] if token.startswith("يا") and len(token) > 6 else token
+        return len(token) >= 4 and token[0] in "جغشزقكچjgczs" and any(len(n) > 5 and _distance(token, n) <= 2 for n in self.names)
+
+    def match(self, text: str, heard: bool = False) -> tuple[bool, str]:
+        """يعيد (هل نودي الاسم، بقية الكلام بدونه). heard: سمعه الكاشف المحلي، فنتسامح أكثر في الإملاء."""
         text = re.sub(r"\b(جار|غار|jar)[\s-]+(فيس|فيز|vis|vice)\b", r"\1\2", text, flags=re.I)  # Whisper يفصل الاسم أحيانًا
         tokens = text.split()
         norm = [normalize(t).replace(" ", "") for t in tokens]
         near = [i for i in range(len(tokens)) if i < 3 or i >= len(tokens) - 2]
         for i in near:
-            if self._is(norm[i]):
+            if self._is(norm[i]) or (heard and self._loose(norm[i])):
                 start = i - 1 if i and norm[i - 1] in ("يا", "hey", "ok", "okay", "hi", "هاي") else i
                 rest = " ".join(tokens[:start] + tokens[i + 1:]).lstrip(" ،,.!؟?-").rstrip(" ،,-")
                 return True, rest
@@ -136,3 +140,12 @@ def is_echo(heard: str, spoken: str) -> bool:
 
 def is_arabic(text: str) -> bool:
     return bool(re.search(r"[\u0600-\u06FF]", text))
+
+
+_OPEN_ENDED = set("و في فى علي على من عن الي إلى الى مع ثم او أو ان إن أن لو اللي عشان علشان بس يا ال يعني زي كمان اسمه اسمها بتاع the a an to and or of in on for with that".split())
+
+
+def sounds_finished(text: str) -> bool:
+    """هل تبدو الجملة مكتملة؟ آخر كلمة ليست أداة ربط تنتظر ما بعدها."""
+    words = normalize(text).split()
+    return len(words) >= 2 and words[-1] not in {normalize(w) for w in _OPEN_ENDED} and not text.rstrip().endswith(("،", ",", "...", "…"))

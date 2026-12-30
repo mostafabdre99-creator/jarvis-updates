@@ -67,10 +67,11 @@ def press_media(action) -> None:
         _run("playerctl", {"play_pause": "play-pause"}.get(action, action))
 
 
-@tool("media_control", "التحكم في مستوى صوت الجهاز وتشغيل الوسائط.",
+@tool("media_control", "System volume and media keys.",
       {"action": {"type": "string", "enum": ["set_volume", "volume_up", "volume_down", "mute", "unmute",
                                              "play_pause", "next", "previous", "stop"]},
-       "value": {"type": "integer", "description": "المستوى من 0 إلى 100 مع set_volume، أو مقدار التغيير"}}, ["action"])
+       "value": {"type": "integer", "description": "0-100"}}, ["action"],
+      say=lambda a, r, ar: "تم." if ar else "Done.")
 def media_control(ctx, action, value=None):
     if action == "set_volume":
         if value is None:

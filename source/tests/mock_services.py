@@ -29,7 +29,12 @@ class Mock:
         self.ws_status = 200
         self.token_delay = 0.0
         self.audio_seconds = 0.3
+        self.handshake = 0.0              # زمن فتح اتصال الصوت
+        self.tts_delay = 0.0
+        self.first_token = 0.0
         self.stt_calls = 0
+        self.stt_forms: list[dict] = []
+        self.limited: set[str] = set()     # نماذج بلغت حدها
         self.stt_delay = 0.0
         self.key_status = 200
         self.name_heard = True          # نتيجة كاشف الاسم المحلي البديل
@@ -42,7 +47,7 @@ class Mock:
         async def models():
             if self.key_status != 200:
                 return JSONResponse({"error": {"message": "bad key"}}, self.key_status)
-            return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "whisper-large-v3-turbo"}]}
+            return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}, {"id": "whisper-large-v3"}, {"id": "whisper-large-v3-turbo"}]}
 
         @app.get("/model/{mid}")
         async def model(mid: str):
@@ -50,7 +55,8 @@ class Mock:
 
         @app.post("/openai/v1/audio/transcriptions")
         async def stt(request: Request):
-            await request.form()
+            form = await request.form()
+            self.stt_forms.append({k: v for k, v in form.items() if k != "file"})
             self.stt_calls += 1
             await asyncio.sleep(self.stt_delay)
             text = self.transcripts.popleft() if self.transcripts else self.default_transcript
@@ -59,6 +65,8 @@ class Mock:
         @app.post("/openai/v1/chat/completions")
         async def chat(request: Request):
             body = await request.json()
+            if body["model"] in self.limited:
+                return JSONResponse({"error": {"message": "limit"}}, 429, headers={"retry-after": "30"})
             self.chats.append(body)
             reply = self.replies.popleft() if self.replies else self.default_reply
             if isinstance(reply, int):
@@ -72,6 +80,7 @@ class Mock:
                               {"tool_calls": [{"index": 0, "function": {"arguments": raw[5:]}}]}]
                 else:
                     deltas = [{"content": reply[i:i + 4]} for i in range(0, len(reply), 4)]
+                await asyncio.sleep(self.first_token)
                 for d in deltas:
                     yield "data: " + json.dumps({"choices": [{"delta": d}]}) + "\n\n"
                     await asyncio.sleep(self.token_delay)
@@ -92,6 +101,7 @@ class Mock:
             if self.ws_status != 200:
                 await ws.send_denial_response(JSONResponse({"message": "mock"}, self.ws_status))
                 return
+            await asyncio.sleep(self.handshake)
             await ws.accept()
             buf = ""
             try:
@@ -104,6 +114,7 @@ class Mock:
                     elif m["event"] == "flush" and buf.strip():
                         self.spoken.append(buf.strip())
                         buf = ""
+                        await asyncio.sleep(self.tts_delay)
                         pcm = tone(self.audio_seconds)
                         for i in range(0, len(pcm), 4801):  # حجم فردي عمدًا
                             await ws.send_bytes(ormsgpack.packb({"event": "audio", "audio": pcm[i:i + 4801]}))

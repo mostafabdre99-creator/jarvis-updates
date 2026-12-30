@@ -1,31 +1,16 @@
-"""البحث في ملفات المستخدم بالاسم وفتحها. لا يقرأ المحتوى، ولا يفتح ملفات تنفيذية."""
+"""البحث في أسماء الملفات والمجلدات على كل الأقراص، وفتح نتيجة برقمها."""
 import os
 import subprocess
 import sys
-import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from backend import apps as apps_module
+from backend import results
+from backend.fileindex import KINDS, SAFE
 from backend.registry import ToolError, tool
-from backend.text import normalize
 
-FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")
-KINDS = {
-    "document": {".pdf", ".doc", ".docx", ".txt", ".md", ".rtf", ".odt", ".epub"},
-    "spreadsheet": {".xls", ".xlsx", ".csv", ".ods"}, "presentation": {".ppt", ".pptx", ".odp"},
-    "image": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".tif", ".tiff", ".psd"},
-    "audio": {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}, "video": {".mp4", ".mkv", ".mov", ".avi", ".webm"},
-    "archive": {".zip", ".rar", ".7z"},
-}
-OPENABLE = set().union(*KINDS.values())
-SKIP = {"node_modules", "appdata", "$recycle.bin", "__pycache__", "venv", "site-packages"}
-_last: dict[int, Path] = {}
-
-
-def roots() -> list[Path]:
-    home = Path.home()
-    out = [home / f for f in FOLDERS] + [p / f for p in home.glob("OneDrive*") for f in FOLDERS]
-    return [p for p in out if p.is_dir()]
+RUNNABLE = {".exe", ".msi"}
 
 
 def open_path(path: Path) -> None:
@@ -35,53 +20,79 @@ def open_path(path: Path) -> None:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def find(query: str, kind: str | None) -> list[Path]:
-    words, stop, hits = normalize(query).split(), time.monotonic() + 6, []
-    for root in roots():
-        for folder, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in SKIP]
-            for name in names:
-                ext = Path(name).suffix.lower()
-                if name.startswith((".", "~$")) or (kind and ext not in KINDS[kind]):
-                    continue
-                n = normalize(name)
-                got = sum(w in n for w in words)
-                if got == len(words):
-                    path = Path(folder) / name
-                    try:
-                        hits.append((path.stat().st_mtime, path))
-                    except OSError:
-                        pass
-            if time.monotonic() > stop:
-                break
-    seen, out = set(), []
-    for _, p in sorted(hits, key=lambda h: h[0], reverse=True):
-        if p not in seen:
-            seen.add(p)
-            out.append(p)
-    return out
+def _day(ctx, text):
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=ctx.settings.tz)
+    except ValueError:
+        raise ToolError("التاريخ بصيغة YYYY-MM-DD.")
 
 
-@tool("files", "ملفات المستخدم في سطح المكتب والمستندات والتنزيلات والصور والموسيقى والفيديو: بحث بالاسم، أو فتح نتيجة برقمها. مع نص فارغ يعرض الأحدث.",
-      {"action": {"type": "string", "enum": ["search", "open", "show_in_folder"]},
-       "query": {"type": "string", "description": "كلمات من اسم الملف"},
-       "kind": {"type": "string", "enum": list(KINDS)},
-       "id": {"type": "integer", "description": "رقم النتيجة من آخر بحث"}}, ["action"])
-def files(ctx, action, query="", kind=None, id=None):
-    if action == "search":
-        found = find(query, kind)
-        _last.clear()
-        _last.update({i: p for i, p in enumerate(found[:8], 1)})
-        return {"total": len(found), "results": [
-            {"id": i, "name": p.name, "folder": p.parent.name,
-             "modified": datetime.fromtimestamp(p.stat().st_mtime, ctx.settings.tz).strftime("%Y-%m-%d")} for i, p in _last.items()]}
-    path = _last.get(id)
-    if not path or not path.exists():
-        raise ToolError("ابحث عن الملف أولًا، ثم استخدم رقمه من النتائج.")
-    if action == "show_in_folder":
+def _say(args, r, ar):
+    if r.get("opened"):
+        return f"فتحت {r['opened']}." if ar else f"Opened {r['opened']}."
+    found = r["list"]
+    if not found:
+        return None
+    if len(found) == 1:
+        return f"وجدت {found[0]['name']} في {found[0]['where']}. هل أفتحه؟" if ar else f"Found {found[0]['name']} in {found[0]['where']}. Open it?"
+    return f"وجدت {len(found)} نتائج، أولها {found[0]['name']}. أي رقم أفتح؟" if ar else f"Found {len(found)}. The first is {found[0]['name']}. Which number?"
+
+
+@tool("find_files", "Search file and folder names on all drives. Empty query with kind/dates lists the most recent.",
+      {"query": {"type": "string", "description": "words from the name, not 'file' or 'folder'"},
+       "kind": {"type": "string", "enum": [*KINDS, "folder"]},
+       "from_date": {"type": "string", "description": "YYYY-MM-DD"}, "to_date": {"type": "string", "description": "YYYY-MM-DD inclusive"},
+       "open": {"type": "boolean", "description": "user asked to open it, not only find it"}}, say=_say, timeout=30)
+def find_files(ctx, query="", kind=None, from_date="", to_date="", open=False):
+    if not ctx.files or not ctx.files.ready:
+        raise ToolError("ما زلت أفهرس ملفاتك لأول مرة. جرب بعد دقيقتين.")
+    if from_date or not query:
+        ctx.files.refresh_recent()
+    since = _day(ctx, from_date).timestamp() if from_date else None
+    until = (_day(ctx, to_date) + timedelta(days=1)).timestamp() if to_date else None
+    found = ctx.files.search(query, kind, since, until)
+    if not found and not from_date:
+        ctx.files.refresh_recent()
+        found = ctx.files.search(query, kind, since, until)
+    if not found:
+        raise ToolError("لم أجد ملفًا بهذا الاسم.")
+    shown = results.show([results.Item(f["name"], "file", f["path"], Path(f["path"]).parent.name or f["path"][:3],
+                                       Path(f["name"]).suffix.lower() in RUNNABLE) for f in found])
+    if open and len(found) == 1 and (found[0]["dir"] or Path(found[0]["name"]).suffix.lower() in SAFE):
+        open_path(Path(found[0]["path"]))
+        return {"opened": found[0]["name"]}
+    return {"list": shown}
+
+
+def _item(number):
+    if not 1 <= number <= len(results.last):
+        raise ToolError("لا توجد نتيجة بهذا الرقم. ابحث أولًا.")
+    return results.last[number - 1]
+
+
+def _confirm(ctx, args):
+    x = _item(args["number"])
+    if x.loose and not args.get("show_folder"):
+        return f"{x.label} ملف تشغيل، ومكانه {x.target}. هل أشغله؟"
+    return None
+
+
+@tool("open_number", "Open item N from the last list shown to the user (الأول، التاني...), or show its folder.",
+      {"number": {"type": "integer"}, "show_folder": {"type": "boolean"}}, ["number"], confirm=_confirm,
+      say=lambda a, r, ar: f"فتحت {r['opened']}." if ar else f"Opened {r['opened']}.")
+def open_number(ctx, number, show_folder=False):
+    x = _item(number)
+    if x.kind == "app":
+        apps_module.launch(x.target)
+        return {"opened": x.label}
+    path = Path(x.target)
+    if not path.exists():
+        raise ToolError("الملف لم يعد في مكانه.")
+    if show_folder:
         open_path(path.parent)
-        return {"opened_folder": path.parent.name}
-    if path.suffix.lower() not in OPENABLE:
+        return {"opened": f"مجلد {path.parent.name}"}
+    ext = path.suffix.lower()
+    if not path.is_dir() and ext not in SAFE | RUNNABLE:
         raise ToolError("لا أفتح هذا النوع من الملفات. يمكنني إظهاره في مجلده.")
-    open_path(path)
-    return {"opened": path.name}
+    apps_module.launch(str(path)) if ext == ".exe" else open_path(path)
+    return {"opened": x.label}

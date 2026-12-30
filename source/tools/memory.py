@@ -40,9 +40,9 @@ def _confirm(ctx, args):
     return None
 
 
-@tool("memory", "ما تعرفه عن المستخدم بشكل دائم: حفظ معلومة، أو عرض كل المحفوظ، أو حذفه.",
+@tool("memory", "Permanent facts about the user.",
       {"action": {"type": "string", "enum": ["save", "list", "delete", "delete_all"]},
-       "content": {"type": "string", "description": "المعلومة في جملة قصيرة مستقلة"},
+       "content": {"type": "string", "description": "one short standalone sentence"},
        "category": {"type": "string", "enum": ["name", "preference", "project", "general"]},
        "id": {"type": "integer"}}, ["action"], confirm=_confirm)
 def memory(ctx, action, content="", category="general", id=None):

@@ -16,6 +16,7 @@
   input:not([type=checkbox]), select { width: 100%; height: 40px; padding: 0 12px; font: inherit; color: inherit; background: #1b1f2b; border: 1px solid #3a4051; border-radius: 8px; }
   .ltr { direction: ltr; text-align: left; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  details { margin-bottom: 10px; } summary { cursor: pointer; font-weight: 600; padding: 4px 0 8px; } #kstate { font-weight: 400; font-size: 13px; color: #a3a7b3; }
   .three { grid-template-columns: repeat(3, 1fr); }
   :focus-visible { outline: 2px solid #e85462; outline-offset: 1px; }
   .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 6px 0 12px; }
@@ -35,21 +36,24 @@
 <body>
 <h1>المفاتيح والإعدادات</h1>
 <form id="form">
+  <details id="keys"><summary>المفاتيح <span id="kstate"></span></summary>
   <div class="row">
   <div class="f"><div class="top"><label for="GROQ_API_KEY">مفتاح Groq</label><a href="https://console.groq.com/keys" target="_blank">احصل على المفتاح</a></div>
     <input id="GROQ_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
   <div class="f"><div class="top"><label for="FISH_API_KEY">مفتاح Fish Audio</label><a href="https://fish.audio/" target="_blank">افتح Fish Audio</a></div>
     <input id="FISH_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
   </div>
+  </details>
   <div class="row">
   <div class="f"><div class="top"><label for="FISH_VOICE_MODEL_ID">الصوت (ID أو رابط)</label></div>
     <input id="FISH_VOICE_MODEL_ID" class="ltr" autocomplete="off" spellcheck="false"></div>
   <div class="f"><div class="top"><label for="FISH_TTS_MODEL">محرك الصوت</label></div>
     <select id="FISH_TTS_MODEL"><option value="s3-pro-free">s3-pro-free (مجاني)</option><option value="s3-pro">s3-pro (مدفوع، أسرع)</option><option value="s2.1-pro">s2.1-pro (مدفوع، قديم)</option></select></div>
   </div>
-  <div class="row">
+  <div class="row three">
     <div class="f"><div class="top"><label for="USER_TITLE">يناديك بـ</label></div><input id="USER_TITLE" maxlength="40"></div>
     <div class="f"><div class="top"><label for="DEFAULT_CITY">مدينتك للطقس</label></div><input id="DEFAULT_CITY" maxlength="60"></div>
+    <div class="f"><div class="top"><label for="SPEECH_LANGUAGE">لغة كلامك</label></div><select id="SPEECH_LANGUAGE"><option value="ar">العربية</option><option value="en">English</option><option value="auto">الاثنتان (أقل دقة)</option></select></div>
   </div>
   <label class="check"><input id="AUTO_LISTEN" type="checkbox"><span>يسمعني دائمًا ما دام البرنامج مفتوحًا
     <small>يتعرف على اسمه على جهازك. لا يُرسل إلى Groq إلا كلامك بعد أن تناديه.</small></span></label>

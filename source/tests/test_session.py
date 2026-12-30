@@ -338,3 +338,115 @@ async def test_morning_brief_once_a_day(make, mock):
     core.db.run("DELETE FROM meta")
     assert not core.brief_due(at(1, 6, 59)) and core.brief_due(at(1, 7, 30)) and not core.brief_due(at(1, 7, 31))
     assert not core.brief_due(at(2, 12, 0)) and core.brief_due(at(2, 10, 59))
+
+
+# ---------- 1.4: السرعة ----------
+async def test_limit_reached_switches_model_without_waiting(make, mock):
+    mock.limited = {"openai/gpt-oss-120b"}
+    connect = await make()
+    c = await connect()
+    start = time.monotonic()
+    await c.send("text", text="احك لي نكتة")
+    await c.wait("response_end")
+    assert time.monotonic() - start < 1 and mock.chats[0]["model"] == "openai/gpt-oss-20b"
+
+
+async def test_action_answers_without_second_model_call(make, mock, monkeypatch):
+    import tools.media as media
+    monkeypatch.setattr(media, "set_volume", lambda **k: 40)
+    mock.replies.append(("tool", "media_control", {"action": "volume_up"}))
+    c = await (await make())()
+    await c.send("text", text="الصوت واطي أوي مش سامع")
+    await c.wait("response_end")
+    assert len(mock.chats) == 1 and c.text() == "تم."
+
+
+async def test_more_steps_keeps_going(make, mock, monkeypatch):
+    import tools.media as media
+    monkeypatch.setattr(media, "set_volume", lambda **k: 40)
+    mock.replies.extend([("tool", "media_control", {"action": "volume_up", "more_steps": True}), "خلصت الاتنين."])
+    c = await (await make())()
+    await c.send("text", text="اعمل كذا وكذا")
+    await c.wait("response_end")
+    assert len(mock.chats) == 2 and c.text() == "خلصت الاتنين."
+
+
+async def test_static_prompt_is_cacheable(make, mock):
+    c = await (await make())()
+    for text in ("سؤال أول", "سؤال ثان"):
+        n = len(c.events)
+        await c.send("text", text=text)
+        await c.wait("response_end", since=n)
+        await asyncio.sleep(0.6)
+    first, second = (x["messages"] for x in mock.chats[:2])
+    assert first[0] == second[0] and "الوقت" not in first[0]["content"] and "الوقت" in second[-1]["content"]
+
+
+async def test_repeated_reply_plays_from_disk(make, mock, monkeypatch):
+    import tools.media as media
+    monkeypatch.setattr(media, "set_volume", lambda **k: 40)
+    c = await (await make())()
+    for i in range(2):
+        n = len(c.events)
+        await c.send("text", text="علي الصوت")
+        await c.wait("audio_end", since=n)
+        await c.wait("state", state="idle", since=n)
+    assert mock.spoken == ["رفعت الصوت."]
+
+
+async def test_filler_when_reply_is_slow(make, mock):
+    connect = await make()
+    connect.core.phrases.put("لحظة.", b"\x01\x02" * 6000)
+    mock.token_delay = 1.6
+    c = await connect()
+    start = time.monotonic()
+    await c.send("text", text="سؤال صعب")
+    await c.wait("audio_chunk")
+    assert 0.8 < time.monotonic() - start < 1.3 and not mock.spoken
+
+
+async def test_finishes_early_when_sentence_is_complete(make, mock):
+    mock.default_transcript = "جارفيس احك لي نكتة حلوة"
+    c = await (await make())()
+    await c.send("activate")
+    for f in [SPEECH] * 20 + [bytes(1024)] * 12:   # ‏384 مللي ثانية صمت، أقل من الحد الأقصى
+        await c.ws.send(f)
+        await asyncio.sleep(0.01)
+    await c.wait("transcript", text="احك لي نكتة حلوة", timeout=1)
+
+
+async def test_resumed_sentence_is_joined(make, mock):
+    mock.token_delay = 0.5
+    c = await (await make())()
+    await c.send("activate")
+    mock.default_transcript = "عايز أعرف حاجة"
+    await c.say(20, 18)
+    await c.wait("transcript", text="عايز أعرف حاجة")
+    mock.default_transcript = "عايز أعرف حاجة عن الفضاء"
+    await c.say(20, 18)
+    await c.wait("transcript", text="عايز أعرف حاجة عن الفضاء")
+    await asyncio.sleep(0.2)
+    users = [m["content"] for m in mock.chats[-1]["messages"] if m["role"] == "user"]
+    assert len(users) == 1
+
+
+async def test_question_keeps_listening_for_the_answer(make, mock):
+    mock.default_reply = "تقصد أي لعبة؟"
+    c = await (await make())()
+    await c.send("text", text="شغل اللعبة إياها")
+    await c.wait("audio_end")
+    await c.wait("state", state="listening")
+    mock.name_heard, mock.default_transcript = False, "اللي لعبتها امبارح"
+    await c.say()
+    await c.wait("transcript", text="اللي لعبتها امبارح")
+
+
+async def test_speech_uses_arabic_and_app_names(make, mock):
+    from backend.apps import App
+    connect = await make()
+    connect.core.apps.apps = [App("Project Zomboid", "x", "steam")]
+    mock.default_transcript = "جارفيس ما أخبارك"
+    c = await connect()
+    await c.say()
+    await c.wait("transcript")
+    assert mock.stt_forms[0]["language"] == "ar" and "Project Zomboid" in mock.stt_forms[0]["prompt"] and mock.stt_forms[0]["model"] == "whisper-large-v3"

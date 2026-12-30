@@ -24,6 +24,14 @@ def _confirm_for(table):
     return confirm
 
 
+def _say(args, result, ar):
+    if args["action"] == "add":
+        return "سجلتها." if ar else "Noted."
+    if args["action"] == "complete":
+        return f"تمت: {result['completed']}." if ar else "Marked as done."
+    return None
+
+
 def _common(ctx, table, action, text, id):
     if action == "add":
         if not text.strip():
@@ -39,20 +47,20 @@ def _common(ctx, table, action, text, id):
     raise ToolError("إجراء غير معروف.")
 
 
-@tool("notes", "ملاحظات المستخدم: إضافة أو عرض أو بحث أو حذف.",
+@tool("notes", "User notes.",
       {"action": {"type": "string", "enum": ["add", "list", "delete", "delete_all"]},
-       "text": {"type": "string", "description": "نص الملاحظة، أو كلمة البحث مع list"},
-       "id": {"type": "integer"}}, ["action"], confirm=_confirm_for("notes"))
+       "text": {"type": "string", "description": "note text, or search word for list"},
+       "id": {"type": "integer"}}, ["action"], confirm=_confirm_for("notes"), say=_say)
 def notes(ctx, action, text="", id=None):
     if action == "list":
         return ctx.db.all("SELECT id, content FROM notes WHERE content LIKE ? ORDER BY id DESC LIMIT 30", f"%{text}%")
     return _common(ctx, "notes", action, text, id)
 
 
-@tool("todos", "قائمة مهام المستخدم: إضافة أو عرض أو إتمام أو حذف.",
+@tool("todos", "User to-do list.",
       {"action": {"type": "string", "enum": ["add", "list", "complete", "delete", "delete_all"]},
        "text": {"type": "string"}, "id": {"type": "integer"},
-       "include_done": {"type": "boolean"}}, ["action"], confirm=_confirm_for("todos"))
+       "include_done": {"type": "boolean"}}, ["action"], confirm=_confirm_for("todos"), say=_say)
 def todos(ctx, action, text="", id=None, include_done=False):
     if action == "list":
         rows = ctx.db.all("SELECT id, content, done FROM todos WHERE done=0 OR ? ORDER BY id", int(include_done))

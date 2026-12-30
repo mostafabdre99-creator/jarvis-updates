@@ -17,13 +17,14 @@ def _confirm(ctx, args):
     return None
 
 
-@tool("reminders", "المؤقتات والتذكيرات: إضافة أو عرض أو إلغاء. للمؤقت استخدم in_seconds، وللموعد استخدم at.",
+@tool("reminders", "Timers (in_seconds) and reminders (at).",
       {"action": {"type": "string", "enum": ["add", "list", "cancel"]},
-       "text": {"type": "string", "description": "نص التذكير بلغة المستخدم"},
+       "text": {"type": "string", "description": "in the user's language"},
        "in_seconds": {"type": "integer"},
-       "at": {"type": "string", "description": "وقت محلي بصيغة YYYY-MM-DDTHH:MM"},
+       "at": {"type": "string", "description": "local YYYY-MM-DDTHH:MM"},
        "id": {"type": "integer"}},
-      ["action"], confirm=_confirm)
+      ["action"], confirm=_confirm,
+      say=lambda a, r, ar: (f"تمام، سأذكرك الساعة {r['due'][11:16]}." if ar else f"Done, I'll remind you at {r['due'][11:16]}.") if a["action"] == "add" else None)
 def reminders(ctx, action, text="", in_seconds=None, at="", id=None):
     tz = ctx.settings.tz
     if action == "add":

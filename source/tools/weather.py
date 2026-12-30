@@ -10,9 +10,9 @@ CODES = {0: "صافٍ", 1: "صافٍ غالبًا", 2: "غائم جزئيًا", 
          96: "عاصفة رعدية مع برد", 99: "عاصفة رعدية مع برد كثيف"}
 
 
-@tool("get_weather", "الطقس الحالي وتوقعات الأيام القادمة لمدينة.",
-      {"city": {"type": "string", "description": "اسم المدينة. اتركه فارغًا للمدينة الافتراضية."},
-       "days": {"type": "integer", "description": "عدد أيام التوقعات من 1 إلى 7"}})
+@tool("get_weather", "Current weather and forecast.",
+      {"city": {"type": "string", "description": "omit for the user's city"},
+       "days": {"type": "integer", "description": "1-7"}})
 async def get_weather(ctx, city: str = "", days: int = 2):
     city = city or ctx.settings.default_city
     if not city:

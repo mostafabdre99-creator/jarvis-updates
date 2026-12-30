@@ -5,7 +5,7 @@ import psutil
 from backend.registry import tool
 
 
-@tool("system_status", "حالة الجهاز: المعالج والذاكرة والبطارية والمساحة.")
+@tool("system_status", "CPU, memory, battery, disk.")
 def system_status(ctx):
     gb = 1024 ** 3
     mem = psutil.virtual_memory()

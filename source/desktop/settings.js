@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'BRIEF_TIME'];
+const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'BRIEF_TIME', 'SPEECH_LANGUAGE'];
 
 window.jarvis.get().then((v) => {
   for (const id of TEXT) {
@@ -8,6 +8,8 @@ window.jarvis.get().then((v) => {
     $(id).value = v[id];
   }
   for (const id of ['AUTO_LISTEN', 'CHAT_MODE']) $(id).checked = v[id] === '1';
+  const saved = v.GROQ_API_KEY && v.FISH_API_KEY;
+  $('keys').open = !saved; $('kstate').textContent = saved ? '(محفوظة)' : '';
   const missing = [['GROQ_API_KEY', 'مفتاح Groq'], ['FISH_API_KEY', 'مفتاح Fish Audio'], ['FISH_VOICE_MODEL_ID', 'الصوت']];
 
   $('form').addEventListener('submit', async (e) => {
@@ -15,7 +17,7 @@ window.jarvis.get().then((v) => {
     const empty = missing.find(([id]) => !v[id] && !$(id).value.trim());
     if (empty && !$('msg').dataset.warned) {
       $('msg').textContent = `${empty[1]} غير موجود. اضغط حفظ مرة أخرى للمتابعة بدونه.`;
-      $('msg').dataset.warned = '1'; $(empty[0]).focus();
+      $('msg').dataset.warned = '1'; $('keys').open = true; $(empty[0]).focus();
       return;
     }
     $('save').disabled = true; $('msg').textContent = 'جارٍ التشغيل…';

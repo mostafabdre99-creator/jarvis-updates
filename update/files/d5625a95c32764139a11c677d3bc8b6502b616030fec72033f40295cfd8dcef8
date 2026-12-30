@@ -1,0 +1,24 @@
+# انسخ هذا الملف باسم .env ثم ضع مفاتيحك فيه. لا تشارك .env مع أحد.
+
+# من https://console.groq.com/keys
+GROQ_API_KEY=
+GROQ_LLM_MODEL=openai/gpt-oss-120b
+GROQ_STT_MODEL=whisper-large-v3
+
+# من حسابك في https://fish.audio (قسم API Keys)
+FISH_API_KEY=
+# معرّف الصوت (Model ID) من صفحة الصوت نفسه، وليس اسم المحرك
+FISH_VOICE_MODEL_ID=
+# محرك التوليد: s3-pro-free مجاني، وs3-pro مدفوع وأسرع
+FISH_TTS_MODEL=s3-pro-free
+
+ASSISTANT_NAME=Jarvis
+USER_TITLE=سيدي
+USER_TIMEZONE=Africa/Cairo
+
+# ---- اختياري ----
+DEFAULT_CITY=Alexandria
+# 1 = يكمل الحديث ويُقاطَع دون ذكر اسمه
+CHAT_MODE=0
+HOST=127.0.0.1
+PORT=8000

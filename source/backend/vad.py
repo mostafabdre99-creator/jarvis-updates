@@ -45,8 +45,9 @@ class Segmenter:
 
     START_FRAMES = 3
     STRICT_FRAMES = 6      # أثناء كلام المساعد نطلب دليلًا أقوى حتى لا يقاطع نفسه
-    PAUSE_FRAMES = 8       # ~256ms
-    END_FRAMES = 19        # ~608ms
+    PAUSE_FRAMES = 5       # ~160ms: نبدأ التحويل مبكرًا
+    END_FRAMES = 17        # ~544ms: الحد الأقصى للانتظار
+    QUICK_FRAMES = 9       # ~288ms: يكفي إن كانت الجملة مكتملة المعنى
     MIN_VOICED = 5
     PREROLL = 16
     MAX_FRAMES = 940       # ~30s
@@ -63,6 +64,15 @@ class Segmenter:
         self.run = self.voiced = self.silence = 0
         self.paused = self.pause_sent = False
         self.pre.clear()
+
+    def finish(self) -> bytes | None:
+        """ينهي المقطع الآن، دون انتظار بقية الصمت."""
+        if not self.in_speech or not self.paused or self.silence < self.QUICK_FRAMES:
+            return None
+        pcm, silence = b"".join(self.frames), self.silence
+        self.reset()
+        self.last_silence_ms = silence * FRAME_MS
+        return pcm
 
     @property
     def silence_ms(self) -> int:

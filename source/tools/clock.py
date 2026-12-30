@@ -6,8 +6,8 @@ from backend.registry import ToolError, tool
 DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 
 
-@tool("get_time", "الوقت والتاريخ الآن، في منطقة المستخدم أو منطقة أخرى.",
-      {"timezone": {"type": "string", "description": "اسم IANA مثل Europe/London. اتركه فارغًا لوقت المستخدم."}})
+@tool("get_time", "Current time/date, optionally in another timezone.",
+      {"timezone": {"type": "string", "description": "IANA name, omit for local"}})
 def get_time(ctx, timezone: str = ""):
     try:
         tz = ZoneInfo(timezone) if timezone else ctx.settings.tz

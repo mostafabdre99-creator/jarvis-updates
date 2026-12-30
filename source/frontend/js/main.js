@@ -47,6 +47,16 @@ function assistant() {
     response_start: () => { transcript.textContent = ''; response.textContent = ''; fresh = false; },
     response_delta: (m) => { if (fresh) { response.textContent = ''; fresh = false; } response.append(m.text); response.scrollTop = response.scrollHeight; },
     tool_call: () => { if (response.textContent) response.append(' '); },
+    list: (m) => {
+      const ol = document.createElement('ol');
+      m.items.forEach((x) => {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button'; b.textContent = x.where ? `${x.name}  (${x.where})` : x.name; b.dir = 'auto';
+        b.onclick = () => { audio.unlock(); socket.send('pick', { number: x.number }); };
+        li.append(b); ol.append(li);
+      });
+      response.append(ol);
+    },
     tool_result: () => {},
     enroll: (m) => {
       transcript.textContent = m.note || `بصمة الصوت: ${m.step} من ${m.total}`;

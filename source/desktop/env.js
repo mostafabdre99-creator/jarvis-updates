@@ -5,7 +5,7 @@ const path = require('path');
 const FIELDS = {
   GROQ_API_KEY: { secret: true }, FISH_API_KEY: { secret: true }, FISH_VOICE_MODEL_ID: {},
   FISH_TTS_MODEL: { def: 's3-pro-free' }, USER_TITLE: { def: 'سيدي' }, DEFAULT_CITY: { def: 'Alexandria' },
-  AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {},
+  AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {}, SPEECH_LANGUAGE: { def: 'ar' },
 };
 
 function read(file) {

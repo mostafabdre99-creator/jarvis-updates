@@ -16,11 +16,14 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
 from .db import DB
+from .fileindex import REFRESH, FileIndex
 from .fish_client import FishClient
 from .groq_client import GroqClient
+from .phrases import Phrases
 from .registry import Registry
 from .session import Session
 from .voiceprint import load_voiceprint
@@ -40,8 +43,9 @@ class Core:
         self.groq = GroqClient(settings, self.http)
         self.fish = FishClient(settings, self.http)
         self.registry = Registry.discover()
-        opener = self.registry.tools.get("open_item")
-        self.quick_names = set(opener.parameters["properties"]["name"]["enum"]) if opener else set()
+        home = Path(settings.db_path).parent
+        self.apps, self.files = AppIndex(home), FileIndex(home)
+        self.phrases = Phrases(settings, self.fish, home)
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
         self.wake_model = load_wake_model()
@@ -56,6 +60,27 @@ class Core:
     @property
     def tts_ready(self) -> bool:
         return self.settings.tts_configured and time.monotonic() >= self._tts_off_until
+
+    def knows_app(self, name: str) -> bool:
+        """هل الاسم برنامج أو لعبة مثبتة بوضوح؟ عندها ننفذ دون الرجوع إلى النموذج."""
+        found = self.apps.find(name)
+        return bool(found) and found[0][0] >= 0.85
+
+    def vocabulary(self) -> str:
+        return "افتح يوتيوب، دور على ملف، وطي الصوت، Brave، Steam، " + self.apps.vocabulary()
+
+    async def index_loop(self) -> None:
+        """فهرسة البرامج والملفات في الخلفية، ثم تحديثها دوريًا."""
+        await asyncio.sleep(3)
+        while True:
+            await asyncio.to_thread(self.apps.build)
+            await asyncio.to_thread(self.files.build)
+            await asyncio.sleep(REFRESH)
+
+    async def warm_voice(self) -> None:
+        await asyncio.sleep(6)
+        if self.tts_ready:
+            await self.phrases.warm(lambda: bool(self.session and not self.session.available()))
 
     def disable_tts(self, seconds: float) -> None:
         self._tts_off_until = time.monotonic() + seconds
@@ -124,7 +149,8 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # الفحص في الخلفية: لا نؤخر ظهور الواجهة إن كان الإنترنت بطيئًا
-        tasks = [asyncio.create_task(core.validate()), asyncio.create_task(core.reminder_loop())]
+        tasks = [asyncio.create_task(core.validate()), asyncio.create_task(core.reminder_loop()),
+                 asyncio.create_task(core.index_loop()), asyncio.create_task(core.warm_voice())]
         yield
         for t in tasks:
             t.cancel()

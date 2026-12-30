@@ -16,6 +16,9 @@ body.static .layer { display: none; }
 #response { font-size: max(13px, calc(17 * var(--u))); line-height: 1.55; overflow-y: auto; scrollbar-width: none; pointer-events: auto; text-wrap: pretty; }
 #response::-webkit-scrollbar { display: none; }
 
+#response ol { padding-inline-start: 1.6em; margin-block: .3em; font-size: .85em; }
+#response li button { font: inherit; color: inherit; background: none; border: 0; padding: .1em 0; cursor: pointer; text-align: start; overflow-wrap: anywhere; }
+#response li button:hover, #response li button:focus-visible { color: rgb(var(--ink)); outline: none; }
 .zone { position: absolute; background: none; border: 0; padding: 0; border-radius: calc(10 * var(--u)); cursor: pointer; outline: none; }
 #z-orb { border-radius: 50%; }
 .zone:focus-visible { box-shadow: 0 0 0 2px rgb(var(--ink) / .8); }

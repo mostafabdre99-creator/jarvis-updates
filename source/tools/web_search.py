@@ -10,8 +10,8 @@ from backend.registry import ToolError, tool
 MODEL = "openai/gpt-oss-20b"
 
 
-@tool("web_search", "بحث في الإنترنت عن أخبار أو معلومات حديثة أو أسعار أو نتائج أو أي شيء قد يكون تغير بعد تدريبك.",
-      {"query": {"type": "string", "description": "سؤال البحث كاملًا بلغة المستخدم"}}, ["query"], timeout=60,
+@tool("web_search", "Look something up online and answer it by voice: news, prices, results, anything recent. To show results in the browser use open_item instead.",
+      {"query": {"type": "string", "description": "full question in the user's language"}}, ["query"], timeout=60,
       notice=("لحظة، أبحث لك.", "One moment, let me look that up."))
 async def web_search(ctx, query):
     s = ctx.settings

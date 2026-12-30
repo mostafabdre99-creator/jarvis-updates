@@ -1,23 +1,29 @@
 {
+  "browser": "brave",
   "sites": {
-    "youtube": {"url": "https://www.youtube.com", "search": "https://www.youtube.com/results?search_query={q}"},
-    "google": {"url": "https://www.google.com", "search": "https://www.google.com/search?q={q}"},
-    "gmail": {"url": "https://mail.google.com"},
-    "github": {"url": "https://github.com", "search": "https://github.com/search?q={q}"},
-    "whatsapp": {"url": "https://web.whatsapp.com"},
-    "maps": {"url": "https://www.google.com/maps", "search": "https://www.google.com/maps/search/{q}"},
-    "wikipedia": {"url": "https://ar.wikipedia.org", "search": "https://ar.wikipedia.org/w/index.php?search={q}"},
-    "claude": {"url": "https://claude.ai"}
-  },
-  "apps": {
-    "notepad": {"win32": "notepad.exe", "darwin": ["open", "-a", "TextEdit"], "linux": ["gedit"]},
-    "calculator": {"win32": "calc.exe", "darwin": ["open", "-a", "Calculator"], "linux": ["gnome-calculator"]},
-    "files": {"win32": "explorer.exe", "darwin": ["open", "."], "linux": ["xdg-open", "."]},
-    "paint": {"win32": "mspaint.exe"},
-    "chrome": {"win32": "chrome.exe", "darwin": ["open", "-a", "Google Chrome"], "linux": ["google-chrome"]},
-    "edge": {"win32": "msedge.exe"},
-    "settings": {"win32": "ms-settings:", "darwin": ["open", "-a", "System Settings"]},
-    "task manager": {"win32": "taskmgr.exe", "darwin": ["open", "-a", "Activity Monitor"]},
-    "spotify": {"win32": "spotify:", "darwin": ["open", "-a", "Spotify"], "linux": ["spotify"]}
+    "youtube": {"names": "يوتيوب|اليوتيوب", "url": "https://www.youtube.com", "search": "https://www.youtube.com/results?search_query={q}"},
+    "google": {"names": "جوجل|قوقل", "url": "https://www.google.com", "search": "https://www.google.com/search?q={q}"},
+    "gmail": {"names": "جيميل|الجيميل|الايميل|البريد", "url": "https://mail.google.com"},
+    "github": {"names": "جيت هاب|جيتهاب", "url": "https://github.com", "search": "https://github.com/search?q={q}"},
+    "whatsapp": {"names": "واتساب|الواتساب|واتس|الواتس", "url": "https://web.whatsapp.com"},
+    "maps": {"names": "الخرائط|خرائط جوجل|الخريطه|google maps", "url": "https://www.google.com/maps", "search": "https://www.google.com/maps/search/{q}"},
+    "wikipedia": {"names": "ويكيبيديا", "url": "https://ar.wikipedia.org", "search": "https://ar.wikipedia.org/w/index.php?search={q}"},
+    "claude": {"names": "كلود", "url": "https://claude.ai"},
+    "chatgpt": {"names": "شات جي بي تي|chat gpt", "url": "https://chatgpt.com"},
+    "facebook": {"names": "فيسبوك|الفيسبوك|فيس بوك|الفيس", "url": "https://www.facebook.com"},
+    "instagram": {"names": "انستجرام|انستا|الانستا", "url": "https://www.instagram.com"},
+    "x": {"names": "تويتر|اكس|twitter", "url": "https://x.com"},
+    "tiktok": {"names": "تيك توك|التيك توك", "url": "https://www.tiktok.com", "search": "https://www.tiktok.com/search?q={q}"},
+    "reddit": {"names": "ريديت", "url": "https://www.reddit.com", "search": "https://www.reddit.com/search/?q={q}"},
+    "twitch": {"names": "تويتش", "url": "https://www.twitch.tv", "search": "https://www.twitch.tv/search?term={q}"},
+    "netflix": {"names": "نتفليكس|نتفلكس", "url": "https://www.netflix.com"},
+    "shahid": {"names": "شاهد", "url": "https://shahid.mbc.net"},
+    "watch it": {"names": "واتش ات", "url": "https://www.watchit.com"},
+    "amazon": {"names": "امازون", "url": "https://www.amazon.eg", "search": "https://www.amazon.eg/s?k={q}"},
+    "noon": {"names": "نون", "url": "https://www.noon.com/egypt-ar/", "search": "https://www.noon.com/egypt-ar/search/?q={q}"},
+    "steam store": {"names": "متجر ستيم", "url": "https://store.steampowered.com", "search": "https://store.steampowered.com/search/?term={q}"},
+    "drive": {"names": "جوجل درايف|درايف|google drive", "url": "https://drive.google.com"},
+    "calendar": {"names": "التقويم|جوجل كالندر|google calendar", "url": "https://calendar.google.com"},
+    "translate": {"names": "جوجل ترجمه|المترجم|google translate", "url": "https://translate.google.com", "search": "https://translate.google.com/?sl=auto&tl=ar&text={q}"}
   }
 }

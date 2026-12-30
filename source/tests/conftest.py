@@ -11,7 +11,7 @@ import websockets
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
 from backend import session as session_module
-from backend.app import create_app
+from backend.app import Core, create_app
 from backend.config import Settings
 from backend.vad import FRAME_BYTES
 from tests.mock_services import Mock
@@ -92,6 +92,10 @@ def mock():
 async def make(mock, tmp_path, monkeypatch):
     """يشغل خادمًا حقيقيًا مقابل الخدمات البديلة، ويعيد دالة تفتح اتصالًا."""
     monkeypatch.setattr(session_module, "load_vad", lambda: lambda f: 1.0 if f[1] else 0.0)
+    async def nothing(self):
+        pass
+    monkeypatch.setattr(Core, "index_loop", nothing)
+    monkeypatch.setattr(Core, "warm_voice", nothing)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))

@@ -9,20 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from . import web
 from .text import is_arabic, normalize
 
 HOURS = ["الثانية عشرة", "الواحدة", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة", "الحادية عشرة"]
 MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 
-ALIASES = {
-    "youtube": "يوتيوب|اليوتيوب", "google": "جوجل|قوقل", "gmail": "جيميل|الجيميل|الايميل|البريد", "whatsapp": "واتساب|الواتساب|واتس|الواتس",
-    "maps": "الخرائط|خرائط جوجل|الخريطه|google maps", "wikipedia": "ويكيبيديا", "github": "جيت هاب|جيتهاب", "claude": "كلود",
-    "notepad": "المفكره|نوت باد|نوتباد", "calculator": "الاله الحاسبه|الحاسبه|اله حاسبه|the calculator", "files": "الملفات|مستكشف الملفات|file explorer|explorer",
-    "paint": "الرسام|بينت", "chrome": "كروم|جوجل كروم|google chrome|المتصفح", "edge": "ايدج", "settings": "الاعدادات|اعدادات الجهاز|اعدادات ويندوز",
-    "task manager": "مدير المهام|التاسك مانجر", "spotify": "سبوتيفاي",
-}
-_NAMES = {normalize(n): key for key, names in ALIASES.items() for n in [key, *names.split("|")]}
-
+_OPEN = r"(?:افتح|افتحي|افتحلي|افتح لي|شغل|شغلي|شغل لي|open|launch|start)"
+_SEARCH = r"(?:دور|دورلي|دور لي|ابحث|ابحثلي|ابحث لي|سيرش|هات|هاتلي|search|look)"
+_WEB = {"النت", "الانترنت", "المتصفح", "the web", "the internet"}
+_ORDINALS = {"الاول": 1, "الاولي": 1, "اول واحد": 1, "التاني": 2, "الثاني": 2, "التانيه": 2, "الثانيه": 2, "التالت": 3, "الثالث": 3, "الرابع": 4, "الخامس": 5, "السادس": 6, "السابع": 7, "التامن": 8, "الثامن": 8}
 _TAIL = r"(?: (?:الان|دلوقتي|حالا|من فضلك|لو سمحت|شويه|قليلا|please|now|a bit|a little))*"
 _VOL = r"(?:ال)?صوت"
 
@@ -31,7 +27,8 @@ _VOL = r"(?:ال)?صوت"
 class Quick:
     tool: str
     args: dict
-    reply: Callable[[dict], str]
+    reply: Callable[[dict], str] | None = None   # None = جملة الأداة نفسها
+    fixed: bool = True                           # رد ثابت يصلح للحفظ وتشغيله فورًا
 
 
 def spoken_time(now: datetime) -> str:
@@ -69,18 +66,51 @@ def _battery(ar: bool):
     return reply
 
 
-def match(text: str, allowed: set[str]) -> Quick | None:
+def _web_search(query: str, place: str) -> Quick:
+    if place in web.SITE_NAMES:
+        return Quick("open_item", {"name": place, "search": query})
+    browser = web.BROWSER_NAMES.get(place)
+    return Quick("open_item", {"name": "google", "search": query, **({"browser": browser} if browser else {})})
+
+
+_JOIN = re.compile(r"\s*(?:،|,)?\s+(?:ثم|وبعدين|وبعدها|و(?=(?:افتح|شغل|وطي|علي|اخفض|ارفع|زود|اكتم|كتم|دور|ابحث|قفل|خلي|هات|وقف)))\s*")
+
+
+def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False) -> list[Quick] | None:
+    """أمر واحد أو عدة أوامر: "افتح بريف ودور على كذا ووطي الصوت". كلها مفهومة، أو نترك الجملة للنموذج."""
+    if one := match(text, find_app):
+        return [one]
+    parts = [p for p in _JOIN.split(normalize(text)) if p.strip()]
+    if not 2 <= len(parts) <= 4:
+        return None
+    out: list[Quick] = []
+    for p in parts:
+        q = match(p, find_app)
+        if not q and out and out[-1].tool == "open_item" and "search" not in out[-1].args:
+            # "افتح يوتيوب ودور على كذا": البحث يكون في ما فُتح للتو
+            name = out[-1].args["name"]
+            m = re.fullmatch(rf"{_SEARCH} (?:فيه |فيها )?(?:علي|عن|for)?\s*(.+)", p)
+            if m and (name in web.SITE_NAMES or name in web.BROWSER_NAMES):
+                q = _web_search(m[1], name)
+                out.pop()
+        if not q:
+            return None
+        out.append(q)
+    return out
+
+
+def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick | None:
     ar = is_arabic(text)
     t = normalize(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).replace("'", ""))
     say = lambda a, e: (lambda r: a if ar else e)
     full = lambda pattern: re.fullmatch(f"(?:{pattern}){_TAIL}", t)
 
     if full(r"(?:هي )?(?:الساعه (?:كام|كم)|(?:كم|كام) الساعه|what time is it|whats the time|the time|time)"):
-        return Quick("get_time", {}, _time(ar))
+        return Quick("get_time", {}, _time(ar), False)
     if full(r"(?:ما |ايه |كم )?(?:هو )?(?:التاريخ|تاريخ (?:اليوم|النهارده))(?: كام| ايه)?|النهارده (?:كام|ايه)|whats the date(?: today)?|what day is it|whats todays date"):
-        return Quick("get_time", {}, _date(ar))
+        return Quick("get_time", {}, _date(ar), False)
     if full(r"(?:البطاريه (?:كام|كم)|(?:كم|كام) (?:نسبه )?(?:البطاريه|الشحن)|الشحن كام|(?:whats the )?battery(?: level)?)"):
-        return Quick("system_status", {}, _battery(ar))
+        return Quick("system_status", {}, _battery(ar), False)
 
     if m := re.fullmatch(rf"(?:خلي|خل|اضبط|ظبط|حط|اجعل|ارفع|اخفض|وطي|علي|set)(?: مستوي)? (?:{_VOL}|(?:the )?volume)(?: (?:علي|الي|ل|to|at))? ?(\d{{1,3}})(?: (?:في الميه|بالميه|بالمئه|بالمايه|percent))?{_TAIL}", t):
         level = int(m[1])
@@ -99,10 +129,29 @@ def match(text: str, allowed: set[str]) -> Quick | None:
         if full(pattern):
             return Quick("media_control", {"action": action}, say(a, e))
 
-    if m := re.fullmatch(rf"(?:افتح|افتحلي|افتح لي|شغل|شغلي|open|launch|start)(?: (?:موقع|برنامج|تطبيق))? (.+?){_TAIL}", t):
-        name = _NAMES.get(m[1])
-        if name in allowed:
-            return Quick("open_item", {"name": name}, say("فتحته.", "Opened."))
+    if m := re.fullmatch(rf"{_OPEN}(?: رقم| (?:ال)?نتيجه)? (\d|{'|'.join(_ORDINALS)}){_TAIL}|(?:رقم )?({'|'.join(_ORDINALS)})", t):
+        word = m[1] or m[2]
+        return Quick("open_number", {"number": int(word) if word.isdigit() else _ORDINALS[word]})
+
+    # بحث في المتصفح: "دور على كذا في يوتيوب" أو "دور في بريف على كذا"
+    place = rf"(?:{'|'.join(sorted(map(re.escape, [*web.SITE_NAMES, *web.BROWSER_NAMES, *_WEB]), key=len, reverse=True))})"
+    m = re.fullmatch(rf"{_SEARCH} (?:علي|عن|for)?\s*(?P<q>.+?) (?:علي|في|من|on|in) (?P<p>{place}){_TAIL}", t) or \
+        re.fullmatch(rf"{_SEARCH} (?:علي|في|on) (?P<p>{place}) (?:علي|عن|for) (?P<q>.+?)", t)
+    if m:
+        return _web_search(m["q"], m["p"])
+    if m := re.fullmatch(rf"{_SEARCH}(?: (?:علي|عن|for))? (?:(ملف|فولدر|مجلد|صوره|فيديو|اغنيه) )?(.+?) (?:علي|في|on|in) (?:الجهاز|جهازي|الكمبيوتر|ملفاتي|الهارد|my (?:pc|computer|files)){_TAIL}", t):
+        kind = {"ملف": None, None: None, "فولدر": "folder", "مجلد": "folder", "صوره": "image", "فيديو": "video", "اغنيه": "audio"}[m[1]]
+        return Quick("find_files", {"query": m[2], **({"kind": kind} if kind else {})}, None, False)
+
+    if m := re.fullmatch(rf"{_OPEN}(?: (?P<k>موقع|برنامج|تطبيق|لعبه|صفحه))? (?P<n>.+?)(?: (?:علي|في|من|on|in|with) (?P<b>{'|'.join(map(re.escape, web.BROWSER_NAMES))}))?{_TAIL}", t):
+        name, kind = m["n"], m["k"]
+        browser = web.BROWSER_NAMES.get(m["b"] or "")
+        if name in web.SITE_NAMES and kind not in ("برنامج", "تطبيق", "لعبه"):
+            return Quick("open_item", {"name": name, "site": True, **({"browser": browser} if browser else {})})
+        if browser or kind in ("موقع", "صفحه"):
+            return Quick("open_item", {"name": name, "site": True, **({"browser": browser} if browser else {})})
+        if name in web.BROWSER_NAMES or find_app(name):
+            return Quick("open_item", {"name": name})
     if m := re.fullmatch(rf"(?:(?:اضبط|اعمل|شغل|حط|set) )?(?:مؤقت|موقت|تايمر|a timer for|timer for)(?: (?:ل|لمده))? ?(\d{{1,3}}) (ثانيه|ثواني|ثوان|دقيقه|دقايق|دقائق|ساعه|ساعات|seconds?|minutes?|hours?){_TAIL}", t):
         n, unit = int(m[1]), m[2]
         mult = 1 if unit.startswith(("ثا", "ثو", "sec")) else 3600 if unit.startswith(("سا", "ho")) else 60

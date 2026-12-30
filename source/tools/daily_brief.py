@@ -19,7 +19,7 @@ async def headlines(http, count=4):
     return [t[:200] for t in titles if t][:count]
 
 
-@tool("daily_brief", "بيانات ملخص الصباح أو ملخص اليوم: الطقس والمهام والتذكيرات والعناوين. استخدمها عند 'صباح الخير' أو طلب ملخص.",
+@tool("daily_brief", "Data for a morning/day summary. Use for 'صباح الخير' or a summary request.",
       timeout=30)
 async def daily_brief(ctx):
     now = datetime.now(ctx.settings.tz)

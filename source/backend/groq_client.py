@@ -1,9 +1,11 @@
 """Groq: تحويل الكلام إلى نص، والمحادثة مع بث الرد والأدوات."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
+import time
 import wave
 from dataclasses import dataclass, field
 from typing import AsyncIterator
@@ -11,7 +13,7 @@ from typing import AsyncIterator
 import httpx
 
 from .config import Settings
-from .errors import ServiceError, describe, parse_retry_after, with_retry
+from .errors import ServiceError, describe, parse_retry_after
 
 log = logging.getLogger("jarvis.groq")
 
@@ -63,6 +65,11 @@ def clean_transcript(data: dict) -> str:
 class GroqClient:
     def __init__(self, s: Settings, http: httpx.AsyncClient):
         self.s, self.http = s, http
+        # لكل نموذج حد مستقل. عند امتلاء حد أحدها ننتقل فورًا إلى التالي بدل الانتظار
+        self.chat_models = list(dict.fromkeys([s.groq_llm_model, "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]))
+        self.stt_models = list(dict.fromkeys([s.groq_stt_model, "whisper-large-v3", "whisper-large-v3-turbo"]))
+        self.cooling: dict[str, float] = {}
+        self.used_at = 0.0
 
     @property
     def _headers(self) -> dict:
@@ -90,16 +97,53 @@ class GroqClient:
         if r.status_code != 200:
             return [{"key": "GROQ_API_KEY", "message": self._error(r).message}]
         ids = {m.get("id") for m in r.json().get("data", [])}
+        if ids:
+            self.chat_models = [m for m in self.chat_models if m in ids] or self.chat_models[:1]
+            self.stt_models = [m for m in self.stt_models if m in ids] or self.stt_models[:1]
         return [{"key": k, "message": f"النموذج {v} غير متاح في حساب Groq. راجع {k}."}
                 for k, v in (("GROQ_LLM_MODEL", self.s.groq_llm_model), ("GROQ_STT_MODEL", self.s.groq_stt_model))
                 if ids and v not in ids]
 
-    async def transcribe(self, pcm: bytes, prompt: str = "", fallback_language: str = "ar") -> str:
+    async def _first_free(self, models: list[str], call):
+        """يجرب النماذج بالترتيب، متخطيًا ما بلغ حده. لا ينتظر إلا إن بلغت كلها حدودها، ولمدة قصيرة."""
+        error: ServiceError | None = None
+        for round_ in range(2):
+            for m in models:
+                if self.cooling.get(m, 0) > time.monotonic():
+                    continue
+                try:
+                    out = await call(m)
+                    self.used_at = time.monotonic()
+                    return out
+                except ServiceError as e:
+                    error = e
+                    if e.status == 429:
+                        self.cooling[m] = time.monotonic() + min(e.retry_after if e.retry_after is not None else 15, 600)
+                        log.info("بلغ %s حده، ننتقل إلى نموذج آخر", m)
+                    elif e.status is not None and e.status < 500:
+                        raise
+            wait = min((self.cooling.get(m, 0) for m in models), default=0) - time.monotonic()
+            if round_ or wait > 3:
+                break
+            await asyncio.sleep(max(0.15, wait))
+        raise error or ServiceError("Groq", describe("Groq", 429), 429)
+
+    async def warm(self) -> None:
+        """يفتح الاتصال قبل الحاجة إليه، فنوفر زمن المصافحة."""
+        if self.s.groq_api_key and time.monotonic() - self.used_at > 45:
+            self.used_at = time.monotonic()
+            try:
+                await self.http.get(f"{self.s.groq_base_url}/models", headers=self._headers, timeout=5)
+            except httpx.HTTPError:
+                pass
+
+    async def transcribe(self, pcm: bytes, prompt: str = "") -> str:
         self._require_key()
         wav = pcm_to_wav(pcm)
+        language = self.s.speech_language if self.s.speech_language in ("ar", "en") else None
 
-        async def once(language: str | None) -> dict:
-            data = {"model": self.s.groq_stt_model, "response_format": "verbose_json", "temperature": "0"}
+        async def once(model: str) -> dict:
+            data = {"model": model, "response_format": "verbose_json", "temperature": "0"}
             if prompt:
                 data["prompt"] = prompt
             if language:
@@ -113,26 +157,24 @@ class GroqClient:
                 raise self._error(r)
             return r.json()
 
-        data = await with_retry(lambda: once(None), attempts=3)
-        # الجمل القصيرة قد تُصنَّف بلغة خاطئة؛ نعيدها مرة واحدة بآخر لغة تحدث بها المستخدم
-        lang = str(data.get("language") or "").lower()
-        if lang and lang not in ("arabic", "ar", "english", "en") and clean_transcript(data):
-            data = await with_retry(lambda: once(fallback_language), attempts=2)
-        return clean_transcript(data)
+        text = clean_transcript(await self._first_free(self.stt_models, once))
+        # مع الضوضاء قد يعيد النموذج التلميح نفسه
+        return "" if prompt and len(text) > 12 and text.strip(" .،") in prompt else text
 
     async def chat(self, messages: list[dict], tools: list[dict] | None = None,
-                   max_tokens: int = 1500) -> AsyncIterator[ChatEvent]:
+                   max_tokens: int = 1200, models: list[str] | None = None) -> AsyncIterator[ChatEvent]:
         """يبث نص الرد، ثم حدثًا أخيرًا يحمل استدعاءات الأدوات إن وُجدت."""
         self._require_key()
-        body: dict = {"model": self.s.groq_llm_model, "messages": messages, "stream": True,
-                      "max_completion_tokens": max_tokens, "temperature": 0.6}
-        if self.s.groq_llm_model.startswith("openai/gpt-oss"):
-            body["reasoning_effort"] = "low"
-            body["include_reasoning"] = False
-        if tools:
-            body["tools"], body["tool_choice"] = tools, "auto"
 
-        async def connect() -> httpx.Response:
+        async def connect(model: str) -> httpx.Response:
+            body: dict = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True},
+                          "max_completion_tokens": max_tokens, "temperature": 0.4}
+            if model.startswith("openai/gpt-oss"):
+                body |= {"reasoning_effort": "low", "include_reasoning": False}
+            elif model.startswith("qwen/"):
+                body |= {"reasoning_effort": "none", "reasoning_format": "hidden"}
+            if tools:
+                body |= {"tools": tools, "tool_choice": "auto"}
             req = self.http.build_request("POST", f"{self.s.groq_base_url}/chat/completions", json=body,
                                           headers=self._headers, timeout=httpx.Timeout(30, connect=8))
             try:
@@ -145,7 +187,7 @@ class GroqClient:
                 raise self._error(r)
             return r
 
-        r = await with_retry(connect)
+        r = await self._first_free(models or self.chat_models, connect)
         calls: dict[int, ToolCall] = {}
         try:
             async for line in r.aiter_lines():
@@ -157,7 +199,10 @@ class GroqClient:
                 chunk = json.loads(payload)
                 if chunk.get("error"):
                     raise ServiceError("Groq", describe("Groq", 400, chunk["error"].get("message", "")), 400)
-                for choice in chunk.get("choices", []):
+                if usage := chunk.get("usage"):
+                    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+                    log.info("توكن: %s داخل (%s محفوظ) | %s خارج", usage.get("prompt_tokens"), cached, usage.get("completion_tokens"))
+                for choice in chunk.get("choices") or []:
                     delta = choice.get("delta") or {}
                     if delta.get("content"):
                         yield ChatEvent(text=delta["content"])
@@ -175,4 +220,4 @@ class GroqClient:
             yield ChatEvent(tool_calls=[calls[i] for i in sorted(calls)])
 
     async def complete(self, messages: list[dict], max_tokens: int = 700) -> str:
-        return "".join([e.text async for e in self.chat(messages, max_tokens=max_tokens)]).strip()
+        return "".join([e.text async for e in self.chat(messages, max_tokens=max_tokens, models=self.chat_models[::-1])]).strip()

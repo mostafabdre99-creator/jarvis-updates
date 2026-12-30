@@ -28,9 +28,9 @@ def run(cmd) -> str:
         raise ToolError("لم يستجب النظام لهذا الأمر.")
 
 
-@tool("power", "قفل الشاشة، أو السكون، أو إيقاف الجهاز، أو إعادة تشغيله، أو إلغاء إيقاف مجدول.",
+@tool("power", "Lock, sleep, shut down or restart the PC.",
       {"action": {"type": "string", "enum": ["lock", "sleep", "shutdown", "restart", "cancel_shutdown"]}}, ["action"],
-      confirm=lambda ctx, args: QUESTIONS.get(args["action"]))
+      confirm=lambda ctx, args: QUESTIONS.get(args["action"]), say=lambda a, r, ar: "حاضر." if ar else "Done.")
 def power(ctx, action):
     cmd = COMMANDS.get(sys.platform, {}).get(action)
     if not cmd:
@@ -39,7 +39,7 @@ def power(ctx, action):
     return {"done": action}
 
 
-@tool("read_clipboard", "يقرأ النص الذي نسخه المستخدم. استخدمها فقط إن طلب صراحة ما نسخه أو ما في الحافظة.")
+@tool("read_clipboard", "Text the user copied. Only when they explicitly ask about it.")
 def read_clipboard(ctx):
     text = run(CLIPBOARD.get(sys.platform, ["xclip"])).strip()
     if not text:

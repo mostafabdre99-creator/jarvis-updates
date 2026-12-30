@@ -22,7 +22,7 @@ FISH_ENGINES = {"s1", "s2-pro", "s2.1-pro", "s2.1-pro-free", "drama-3", "s3-pro"
 class Settings:
     groq_api_key: str = field(default="", repr=False)
     groq_llm_model: str = "openai/gpt-oss-120b"
-    groq_stt_model: str = "whisper-large-v3-turbo"
+    groq_stt_model: str = "whisper-large-v3"
     fish_api_key: str = field(default="", repr=False)
     fish_voice_id: str = ""
     fish_tts_model: str = "s3-pro-free"
@@ -31,6 +31,7 @@ class Settings:
     timezone: str = "Africa/Cairo"
     default_city: str = ""
     wake_sensitivity: str = "normal"
+    speech_language: str = "ar"   # ar | en | auto
     voice_lock: str = "normal"
     brief_time: str = ""
     chat_mode: bool = False   # متابعة الحديث ومقاطعته دون ذكر الاسم
@@ -71,6 +72,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
+        speech_language=get("SPEECH_LANGUAGE", "ar"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",
