@@ -27,7 +27,7 @@ export function calibrate(stage, effects) {
   // دوائر الكرة: السحب يحرك المركز المشترك، والمقبض يغير نصف القطر
   const o = L.orb, circles = [];
   const showAll = () => circles.forEach((f) => f());
-  for (const name of ['outer', 'arcs_out', 'arcs_in', 'disc', 'ring', 'core']) {
+  for (const name of ['gauge', 'outer', 'ticks', 'disc', 'ring', 'core']) {
     const [n, h] = box(`orb.${name}`, true);
     circles.push(() => stage.place(n, { x: o.cx - o[name], y: o.cy - o[name] * aspect, w: o[name] * 2, h: o[name] * 2 * aspect }));
     drag(n, (dx, dy) => { o.cx = clamp(o.cx + dx); o.cy = clamp(o.cy + dy); showAll(); });

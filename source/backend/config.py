@@ -31,6 +31,8 @@ class Settings:
     timezone: str = "Africa/Cairo"
     default_city: str = ""
     wake_sensitivity: str = "normal"
+    voice_lock: str = "normal"
+    brief_time: str = ""
     chat_mode: bool = False   # متابعة الحديث ومقاطعته دون ذكر الاسم
     host: str = "127.0.0.1"
     port: int = 8000
@@ -69,6 +71,8 @@ def load_settings(env_file: Path | None = None) -> Settings:
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
+        voice_lock=get("VOICE_LOCK", "normal"),
+        brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",
         wake_sensitivity=get("WAKE_SENSITIVITY", "normal"),
         host=get("HOST", d.host),

@@ -89,9 +89,9 @@ async function loadMain() {
 
 function createWindow() {
   const area = screen.getPrimaryDisplay().workAreaSize;
-  const width = Math.round(Math.min(1344, area.width * 0.9, (area.height * 0.9 * 1344) / 756));
+  const width = Math.round(Math.min(1344, area.width * 0.9, (area.height * 0.9 * 2752) / 1536));
   win = new BrowserWindow({
-    width, height: Math.round((width * 756) / 1344), useContentSize: true, minWidth: 640, minHeight: 400,
+    width, height: Math.round((width * 1536) / 2752), useContentSize: true, minWidth: 640, minHeight: 400,
     title: 'Jarvis', icon: ICON, backgroundColor: '#0b0f18', autoHideMenuBar: true, show: false,
     webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false },
   });
@@ -105,7 +105,7 @@ function createWindow() {
 function openSettings() {
   if (settings) { settings.focus(); return; }
   settings = new BrowserWindow({
-    width: 560, height: 850, useContentSize: true, resizable: false, minimizable: false, maximizable: false,
+    width: 620, height: 740, useContentSize: true, resizable: false, minimizable: false, maximizable: false,
     title: 'إعدادات Jarvis', icon: ICON, backgroundColor: '#12151e', autoHideMenuBar: true, parent: win || undefined,
     webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
@@ -184,6 +184,15 @@ ipcMain.handle('settings:save', async (e, values) => {
   startServer();
   settings?.close();
   await loadMain();
+  return true;
+});
+
+const PRINT_FILE = path.join(HOME, 'data', 'voiceprint.npy');
+ipcMain.handle('voice:state', (e) => (fromSettings(e) ? fs.existsSync(PRINT_FILE) : null));
+ipcMain.handle('voice:run', async (e, action) => {
+  if (!fromSettings(e) || !win || !['enroll', 'forget'].includes(action)) return false;
+  await win.webContents.executeJavaScript(`window.jarvisVoice?.('${action}')`, true).catch(() => {});
+  if (action === 'enroll') { settings?.close(); win?.focus(); }
   return true;
 });
 

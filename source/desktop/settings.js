@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY'];
+const TEXT = ['GROQ_API_KEY', 'FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'USER_TITLE', 'DEFAULT_CITY', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'BRIEF_TIME'];
 
 window.jarvis.get().then((v) => {
   for (const id of TEXT) {
@@ -37,4 +37,16 @@ $('update').addEventListener('click', async () => {
   show({ text: 'جارٍ البحث عن تحديث…' });
   const r = await window.jarvis.update();
   show(r && r.text?.startsWith('عندك') ? { ...r, idle: true } : r);
+});
+
+// ---------- بصمة الصوت ----------
+const showVoice = (on) => {
+  $('vstatus').textContent = on ? 'مسجلة. لا يستجيب إلا لصوتك.' : 'غير مسجلة. يستجيب لأي صوت.';
+  $('enroll').textContent = on ? 'سجّل من جديد' : 'سجّل صوتي'; $('forget').hidden = !on;
+};
+window.jarvis.voiceState().then(showVoice);
+$('enroll').addEventListener('click', () => window.jarvis.voice('enroll'));
+$('forget').addEventListener('click', async () => {
+  await window.jarvis.voice('forget');
+  setTimeout(async () => showVoice(await window.jarvis.voiceState()), 400);
 });

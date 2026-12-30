@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw
 
 root = Path(__file__).resolve().parent.parent
 im = Image.open(root / "frontend/assets/interface.png").convert("RGBA")
-cx, cy, r = 671.5, 378, 166
+cx, cy, r = 1376, 768, 345
 big = im.crop((round(cx - r), round(cy - r), round(cx + r), round(cy + r))).resize((1024, 1024), Image.LANCZOS)
 mask = Image.new("L", (1024, 1024), 0)
 ImageDraw.Draw(mask).ellipse((4, 4, 1020, 1020), fill=255)

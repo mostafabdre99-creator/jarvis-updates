@@ -4,8 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,6 +23,7 @@ from .fish_client import FishClient
 from .groq_client import GroqClient
 from .registry import Registry
 from .session import Session
+from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
 
 log = logging.getLogger("jarvis")
@@ -36,9 +40,12 @@ class Core:
         self.groq = GroqClient(settings, self.http)
         self.fish = FishClient(settings, self.http)
         self.registry = Registry.discover()
+        opener = self.registry.tools.get("open_item")
+        self.quick_names = set(opener.parameters["properties"]["name"]["enum"]) if opener else set()
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
         self.wake_model = load_wake_model()
+        self.voiceprint = load_voiceprint(Path(settings.db_path).parent)
         if self.wake_model and settings.wake_sensitivity == "high":
             self.wake_model.threshold = 0.35
         if not self.wake_model:
@@ -64,6 +71,17 @@ class Core:
         if not self.issues:
             log.info("المفاتيح والنماذج سليمة.")
 
+    def brief_due(self, now: datetime) -> bool:
+        """مرة واحدة يوميًا، من الموعد المختار وحتى أربع ساعات بعده إن كان الجهاز مغلقًا وقتها."""
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", self.settings.brief_time):
+            return False
+        late = now.hour * 60 + now.minute - int(self.settings.brief_time[:2]) * 60 - int(self.settings.brief_time[3:])
+        today = f"{now:%Y-%m-%d}"
+        if not 0 <= late <= 240 or self.db.one("SELECT 1 FROM meta WHERE key='brief' AND value=?", today):
+            return False
+        self.db.run("INSERT OR REPLACE INTO meta VALUES('brief',?)", today)
+        return True
+
     async def reminder_loop(self) -> None:
         while True:
             await asyncio.sleep(1)
@@ -75,6 +93,8 @@ class Core:
                 if due:
                     self.db.run("UPDATE reminders SET delivered=1 WHERE id=?", due["id"])
                     await s.announce(due)
+                elif self.brief_due(datetime.now(self.settings.tz)):
+                    await s.brief()
             except Exception:
                 log.exception("خطأ في حلقة التذكيرات")
 

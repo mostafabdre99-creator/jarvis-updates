@@ -40,6 +40,8 @@ class Tool:
     fn: Callable[..., Any]
     # دالة (ctx, args) تعيد نص سؤال الموافقة، أو None إن كان الإجراء آمنًا
     confirm: Callable[[ToolContext, dict], str | None] | None = None
+    timeout: float = 20
+    notice: tuple[str, str] | None = None  # ما يقوله (عربي، إنجليزي) قبل أداة بطيئة
 
     def schema(self) -> dict:
         return {"type": "function", "function": {
@@ -50,10 +52,11 @@ _registered: dict[str, Tool] = {}
 
 
 def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None,
-         confirm: Callable[[ToolContext, dict], str | None] | None = None):
+         confirm: Callable[[ToolContext, dict], str | None] | None = None, timeout: float = 20,
+         notice: tuple[str, str] | None = None):
     def wrap(fn):
         _registered[name] = Tool(name, description, {
-            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm)
+            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm, timeout, notice)
         return fn
     return wrap
 
@@ -119,9 +122,9 @@ class Registry:
                 if ctx.confirm is None or not await ctx.confirm(question):
                     return {"ok": False, "status": "not_approved", "error": "لم يوافق المستخدم، ولم يُنفذ الإجراء."}
             if inspect.iscoroutinefunction(t.fn):
-                result = await asyncio.wait_for(t.fn(ctx, **args), 20)
+                result = await asyncio.wait_for(t.fn(ctx, **args), t.timeout)
             else:
-                result = await asyncio.wait_for(asyncio.to_thread(t.fn, ctx, **args), 20)
+                result = await asyncio.wait_for(asyncio.to_thread(t.fn, ctx, **args), t.timeout)
             return {"ok": True, "result": result}
         except ToolError as e:
             return {"ok": False, "error": str(e)}

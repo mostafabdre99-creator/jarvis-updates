@@ -12,7 +12,7 @@ from tests.conftest import SECRET_FISH, SECRET_GROQ, SPEECH
 
 async def test_text_turn_speaks_with_chosen_voice(make, mock):
     c = await (await make())()
-    await c.send("text", text="كم الساعة؟")
+    await c.send("text", text="ما أخبارك؟")
     await c.wait("audio_end")
     await c.wait("state", state="idle", since=3)
     assert c.text() == mock.default_reply
@@ -35,7 +35,7 @@ async def test_wake_word_and_follow_up(make, mock, monkeypatch):
     assert mock.stt_calls == 0      # لم يغادر أي صوت الجهاز
     mock.name_heard = True
     assert not mock.chats and not [e for e in c.events if e["type"] == "transcript"]  # تجاهل الكلام غير الموجه إليه
-    mock.default_transcript = "جارفيس، كم الساعة؟"
+    mock.default_transcript = "جارفيس، ما أخبارك؟"
     await c.say()
     await c.wait("audio_end")
     await asyncio.sleep(0.05)
@@ -126,7 +126,7 @@ async def test_new_request_cancels_pending_delete(make, mock):
     c = await connect()
     await c.send("text", text="احذف كل شيء")
     await c.wait("confirmation_request")
-    await c.send("text", text="كم الساعة الآن؟")
+    await c.send("text", text="ما أخبارك الآن؟")
     await c.wait("response_end")
     assert connect.core.db.one("SELECT COUNT(*) n FROM notes")["n"] == 1
 
@@ -213,10 +213,10 @@ async def test_voice_off_replies_in_text_only(make, mock):
 # ---------- الوضع الافتراضي: لا يستجيب إلا لاسمه ----------
 async def test_only_the_name_gets_a_response(make, mock):
     c = await (await make())()
-    mock.default_transcript = "جارفيس، كم الساعة؟"
+    mock.default_transcript = "جارفيس، ما أخبارك؟"
     await c.say()
     await c.wait("wake")
-    await c.wait("transcript", text="كم الساعة؟")
+    await c.wait("transcript", text="ما أخبارك؟")
     await c.wait("audio_end")
     await asyncio.sleep(0.1)
     assert [e for e in c.events if e["type"] == "state"][-1]["state"] == "idle"
@@ -265,3 +265,76 @@ async def test_false_detection_does_nothing(make, mock):
     await asyncio.sleep(0.3)
     assert [e for e in c.events if e["type"] == "state"][-1]["state"] == "idle"
     assert not mock.chats and not [e for e in c.events if e["type"] == "transcript"]
+
+
+# ---------- 1.3 ----------
+class FakePrint:
+    """بصمة بديلة: owner تحدد هل المتكلم صاحب الجهاز."""
+    def __init__(self):
+        self.profile, self.owner, self.saved = [1], True, None
+
+    def score(self, pcm):
+        return 0.8 if self.owner else 0.1
+
+    def embed(self, pcm):
+        import numpy as np
+        return np.array([1.0, 0.0])
+
+    def save(self, e):
+        self.saved, self.profile = e, e
+
+
+async def test_quick_command_skips_the_model(make, mock):
+    c = await (await make())()
+    await c.send("text", text="كم الساعة؟")
+    await c.wait("audio_end")
+    assert c.text().startswith("الساعة ") and not mock.chats
+
+
+async def test_only_the_owner_is_heard(make, mock):
+    connect = await make()
+    vp = connect.core.voiceprint = FakePrint()
+    c = await connect()
+    vp.owner, mock.default_transcript = False, "جارفيس ما أخبارك"
+    await c.say()
+    await asyncio.sleep(0.3)
+    assert mock.stt_calls == 0 and not [e for e in c.events if e["type"] == "wake"]
+    vp.owner = True
+    await c.say()
+    await c.wait("transcript", text="ما أخبارك")
+
+
+async def test_stranger_cannot_approve_by_voice(make, mock):
+    connect = await make()
+    vp = connect.core.voiceprint = FakePrint()
+    connect.core.db.run("INSERT INTO notes(content,created) VALUES('x',0)")
+    mock.replies.append(("tool", "notes", {"action": "delete_all"}))
+    c = await connect()
+    await c.send("text", text="امسح ملاحظاتي")
+    await c.wait("confirmation_request")
+    vp.owner, mock.default_transcript = False, "نعم"
+    await c.say()
+    await c.wait("error")
+    assert connect.core.db.one("SELECT COUNT(*) n FROM notes")["n"] == 1
+
+
+async def test_voice_enrollment(make, mock):
+    connect = await make()
+    vp = connect.core.voiceprint = FakePrint()
+    vp.profile = None
+    c = await connect()
+    await c.send("enroll")
+    for step in range(1, 5):
+        await c.wait("enroll", step=step)
+        await c.say()
+    await c.wait("enroll_done")
+    assert len(vp.saved) == 4 and mock.stt_calls == 0
+
+
+async def test_morning_brief_once_a_day(make, mock):
+    from datetime import datetime
+    connect = await make(brief_time="07:00")
+    core, at = connect.core, lambda d, h, m: datetime(2026, 1, d, h, m)
+    core.db.run("DELETE FROM meta")
+    assert not core.brief_due(at(1, 6, 59)) and core.brief_due(at(1, 7, 30)) and not core.brief_due(at(1, 7, 31))
+    assert not core.brief_due(at(2, 12, 0)) and core.brief_due(at(2, 10, 59))

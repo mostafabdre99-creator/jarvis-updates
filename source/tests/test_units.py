@@ -1,9 +1,13 @@
 import json
 import logging
 
+from datetime import datetime
+
 import httpx
+import numpy as np
 import pytest
 
+from backend import quick
 from backend.config import RedactingFormatter, Settings, static_issues
 from backend.conversation import Conversation
 from backend.db import DB
@@ -11,6 +15,7 @@ from backend.errors import ServiceError, with_retry
 from backend.groq_client import clean_transcript
 from backend.registry import Registry, ToolContext
 from backend.text import SentenceSplitter, WakeWord, is_echo, parse_yes_no
+from backend.voiceprint import Voiceprint
 from backend.vad import FRAME_BYTES, Segmenter
 
 SPEECH, SILENCE = b"\x00\x20" * (FRAME_BYTES // 2), bytes(FRAME_BYTES)
@@ -113,7 +118,8 @@ async def call(reg, ctx, tool_name, /, **args):
 
 async def test_all_tools_registered(reg):
     assert set(reg.tools) == {"get_time", "get_weather", "reminders", "notes", "todos", "open_item",
-                              "system_status", "media_control", "memory"}
+                              "system_status", "media_control", "memory",
+                              "web_search", "daily_brief", "files", "power", "read_clipboard"}
 
 
 async def test_delete_requires_approval(reg, ctx):
@@ -195,3 +201,94 @@ async def test_conversation_compacts():
         c.messages += [{"role": "user", "content": "س" * 600}, {"role": "assistant", "content": "ج" * 600}]
     await c.compact(Groq())
     assert c.summary == "ملخص" and len(c.messages) <= 8 and c.messages[0]["role"] == "user"
+
+
+# ---------- 1.3 ----------
+NAMES = {"youtube", "chrome", "settings"}
+
+
+@pytest.mark.parametrize("text,tool,args", [
+    ("كم الساعة؟", "get_time", {}), ("الساعة كام دلوقتي", "get_time", {}), ("What time is it?", "get_time", {}),
+    ("النهارده إيه؟", "get_time", {}), ("البطارية كام؟", "system_status", {}),
+    ("علّي الصوت شوية", "media_control", {"action": "volume_up"}), ("اخفض الصوت من فضلك", "media_control", {"action": "volume_down"}),
+    ("خلي الصوت ٥٠", "media_control", {"action": "set_volume", "value": 50}), ("set volume to 30 percent", "media_control", {"action": "set_volume", "value": 30}),
+    ("اكتم الصوت", "media_control", {"action": "mute"}), ("الأغنية اللي بعدها", "media_control", {"action": "next"}),
+    ("افتح يوتيوب", "open_item", {"name": "youtube"}), ("open Chrome please", "open_item", {"name": "chrome"}),
+    ("مؤقت 5 دقائق", "reminders", {"action": "add", "text": "انتهى مؤقت 5 دقائق", "in_seconds": 300}),
+])
+def test_quick_commands(text, tool, args):
+    q = quick.match(text, NAMES)
+    assert q and (q.tool, q.args) == (tool, args)
+
+
+@pytest.mark.parametrize("text", [
+    "افتح يوتيوب وشغل أغنية", "كم الساعة في لندن؟", "لا تفتح يوتيوب", "افتح سبوتيفاي", "خلي الصوت 500",
+    "ما رأيك في الصوت", "افتح الباب", "احذف كل الملاحظات", "why is the volume up", "فكرني الساعة خمسة",
+])
+def test_quick_leaves_the_rest_to_the_model(text):
+    assert quick.match(text, NAMES) is None
+
+
+def test_spoken_time():
+    at = lambda h, m: quick.spoken_time(datetime(2026, 1, 1, h, m))
+    assert at(19, 5) == "الساعة السابعة و5 دقائق مساءً"
+    assert at(11, 45) == "الساعة الثانية عشرة إلا ربعًا صباحًا"
+    assert at(0, 0) == "الساعة الثانية عشرة تمامًا صباحًا" and at(13, 30) == "الساعة الواحدة والنصف مساءً"
+
+
+async def test_files_search_and_safe_open(reg, ctx, tmp_path, monkeypatch):
+    import tools.files as f
+    docs = tmp_path / "Documents"
+    docs.mkdir()
+    for n in ("تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx", "ميزانية.exe", ".secret.pdf"):
+        (docs / n).write_text("x")
+    monkeypatch.setattr(f.Path, "home", lambda: tmp_path)
+    opened = []
+    monkeypatch.setattr(f, "open_path", opened.append)
+    r = (await call(reg, ctx, "files", action="search", query="ميزانيه"))["result"]
+    names = {x["name"]: x["id"] for x in r["results"]}
+    assert set(names) == {"تقرير الميزانية 2026.pdf", "ميزانية البيت.xlsx", "ميزانية.exe"}
+    assert not (await call(reg, ctx, "files", action="open", id=names["ميزانية.exe"]))["ok"] and not opened
+    assert (await call(reg, ctx, "files", action="open", id=names["ميزانية البيت.xlsx"]))["ok"] and opened[0].name == "ميزانية البيت.xlsx"
+    assert not (await call(reg, ctx, "files", action="open", id=99))["ok"]
+
+
+async def test_power_needs_approval(reg, ctx, monkeypatch):
+    import tools.computer as c
+    ran = []
+    monkeypatch.setattr(c, "run", lambda cmd: ran.append(cmd) or "")
+    for action in ("shutdown", "restart", "sleep"):
+        assert (await call(reg, ctx, "power", action=action))["status"] == "not_approved"
+    assert not ran
+    assert (await call(reg, ctx, "power", action="lock"))["ok"] and len(ran) == 1
+
+
+async def test_web_search_and_brief(reg, ctx):
+    seen = []
+
+    def handler(req):
+        host = req.url.host
+        if host == "api.groq.com":
+            seen.append(json.loads(req.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "فاز الأهلي【2†L6-L10】، حسب موقع كذا."}}]})
+        if "bbci" in host:
+            return httpx.Response(200, content="<rss><channel><title>x</title><item><title>خبر أول</title></item><item><title>خبر ثان</title></item></channel></rss>".encode())
+        return httpx.Response(500)
+    ctx.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    r = await call(reg, ctx, "web_search", query="من فاز؟")
+    assert r["result"]["answer"] == "فاز الأهلي، حسب موقع كذا." and seen[0]["tools"] == [{"type": "browser_search"}]
+    await call(reg, ctx, "todos", action="add", text="راجع العقد")
+    b = (await call(reg, ctx, "daily_brief"))["result"]     # الطقس متعطل، والباقي يصل
+    assert b["open_todos"] == ["راجع العقد"] and b["headlines"]["titles"] == ["خبر أول", "خبر ثان"] and "لا تستجيب" in b["weather"]
+
+
+def test_voiceprint_saved_and_deleted(tmp_path):
+    v = Voiceprint(tmp_path)
+    rng = np.random.default_rng(0)
+    voice = (np.sin(np.cumsum(np.full(32000, 0.05))) * 6000 + rng.normal(0, 300, 32000)).astype(np.int16).tobytes()
+    assert v.score(voice) is None and v.embed(bytes(3200)) is None
+    v.save([v.embed(voice)] * 4)
+    again = Voiceprint(tmp_path)
+    assert again.score(voice) > 0.95
+    again.delete()
+    assert Voiceprint(tmp_path).profile is None

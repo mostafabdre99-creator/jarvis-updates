@@ -11,7 +11,7 @@ body.boot #base { animation: appear 1.1s ease-out both; }
 @keyframes appear { from { opacity: 0; } }
 body.static .layer { display: none; }
 
-.live { position: absolute; text-align: center; pointer-events: none; transition: opacity .4s; }
+.live { position: absolute; text-align: start; pointer-events: none; transition: opacity .4s; }
 #transcript { font-size: max(11px, calc(13 * var(--u))); line-height: 1.5; color: #a3a7b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #response { font-size: max(13px, calc(17 * var(--u))); line-height: 1.55; overflow-y: auto; scrollbar-width: none; pointer-events: auto; text-wrap: pretty; }
 #response::-webkit-scrollbar { display: none; }

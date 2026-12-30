@@ -48,6 +48,12 @@ function assistant() {
     response_delta: (m) => { if (fresh) { response.textContent = ''; fresh = false; } response.append(m.text); response.scrollTop = response.scrollHeight; },
     tool_call: () => { if (response.textContent) response.append(' '); },
     tool_result: () => {},
+    enroll: (m) => {
+      transcript.textContent = m.note || `بصمة الصوت: ${m.step} من ${m.total}`;
+      response.textContent = `قل: «${m.text}»`; fresh = true;
+      if (m.step > 1 && !m.note) audio.chime();
+    },
+    enroll_done: () => { transcript.textContent = 'اكتملت بصمة الصوت'; response.textContent = ''; fresh = false; },
     wake: (m) => m.sound && audio.chime(),
     response_end: () => { fresh = true; },
     audio_chunk: (m) => audio.play(m.stream, m.data),
@@ -130,6 +136,10 @@ function assistant() {
   response.textContent = HINT;
   // داخل البرنامج المثبَّت: الصوت مسموح دون نقرة، والاستماع يبدأ وحده إن اختاره المستخدم
   window.jarvisActivate = activate;
+  window.jarvisVoice = async (action) => {
+    if (action === 'forget') socket.send('forget_voice');
+    else if (await micOn()) socket.send('enroll');
+  };
   if (query.has('app')) audio.unlock();
   if (query.has('listen')) micOn();
 }

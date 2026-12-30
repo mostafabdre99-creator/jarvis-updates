@@ -11,18 +11,21 @@ from datetime import datetime
 
 from fastapi import WebSocket
 
+from . import quick
 from .errors import ServiceError
 from .fish_client import SAMPLE_RATE, SpeechStream
 from .groq_client import ToolCall
 from .registry import ToolContext
 from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, parse_yes_no
 from .vad import Segmenter, load_vad
+from .voiceprint import LEVELS, SAMPLES_NEEDED
 
 log = logging.getLogger("jarvis.session")
 
 FOLLOW_UP_SECONDS = 8.0
 CONFIRM_TIMEOUT = 60.0
 MAX_TOOL_ROUNDS = 6
+ENROLL_LINES = ("جارفيس", "يا جارفيس، كم الساعة؟", "أنا صاحب هذا الجهاز، وهذا صوتي الطبيعي", "جارفيس، افتح يوتيوب وارفع الصوت قليلًا")
 
 
 class Session:
@@ -42,6 +45,8 @@ class Session:
         self.woken = False            # سمعنا الاسم في المقطع الحالي
         self.scan: asyncio.Task | None = None
         self.scan_at = 0
+        self.enroll: list | None = None   # عينات بصمة الصوت أثناء التسجيل
+        self.trusted = False             # نقر المستخدم على الواجهة، فلا حاجة لبصمة صوته
         self._assistant_with_calls: dict = {}
         self.carry = b""              # كلام قوطع قبل تحويله إلى نص؛ يُضم إلى ما بعده
         self.tts: SpeechStream | None = None
@@ -107,10 +112,13 @@ class Session:
                 await self._submit_text(text)
         elif kind == "activate":
             self.carry = b""
+            self.enroll = None
             await self.interrupt()
             await self.listen()
+            self.trusted = True
         elif kind == "stop":
             self.carry = b""
+            self.enroll = None
             self._resolve(False)
             await self.interrupt()
             self._cancel_window()
@@ -125,6 +133,11 @@ class Session:
             self.voice_on = bool(msg.get("enabled"))
             if not self.voice_on:
                 await self._stop_audio()
+        elif kind == "enroll":
+            await self._start_enroll()
+        elif kind == "forget_voice":
+            if self.core.voiceprint:
+                self.core.voiceprint.delete()
         elif kind == "mic":
             self.mic_on = msg.get("enabled") is True
             if self.mic_on:
@@ -152,6 +165,10 @@ class Session:
     async def on_audio(self, data: bytes) -> None:
         strict = self.pending is not None or self.state in ("speaking", "thinking")
         for kind, pcm in self.segmenter.push(data, strict):
+            if self.enroll is not None:
+                if kind == "end":
+                    self._spawn(self._enroll_sample(pcm))
+                continue
             if kind == "start":
                 await self._speech_started()
             elif kind == "pause":
@@ -173,7 +190,7 @@ class Session:
     def _scan_for_name(self) -> None:
         """يفحص آخر ثانيتين كل 200 مللي ثانية أثناء الكلام، ليلتفت فور سماع اسمه."""
         seg, model = self.segmenter, self.core.wake_model
-        if not model or not seg.in_speech or self.segment_active or self.woken or (self.scan and not self.scan.done()):
+        if not model or not seg.in_speech or self.enroll is not None or self.segment_active or self.woken or (self.scan and not self.scan.done()):
             return
         if abs(len(seg.frames) - self.scan_at) < 6:
             return
@@ -183,12 +200,59 @@ class Session:
         async def scan() -> None:
             score, _ = await asyncio.to_thread(model.score, frames)
             # أشد من فحص نهاية الجملة، حتى لا ينتبه لكلام يشبه اسمه
-            if score >= min(0.95, model.threshold + 0.25) and not self.woken and not self.segment_active and seg.in_speech:
+            if score >= min(0.95, model.threshold + 0.25) and await self._is_owner(frames, scanning=True) and not self.woken and not self.segment_active and seg.in_speech:
                 self.woken = True
                 await self.interrupt()
                 await self.send("wake", sound=False)
                 await self.set_state("listening")
         self.scan = self._spawn(scan())
+
+    # ---------- بصمة الصوت ----------
+    async def _is_owner(self, pcm: bytes, slack: float = 0.0, scanning: bool = False) -> bool:
+        vp, level = self.core.voiceprint, LEVELS.get(self.s.voice_lock)
+        if not vp or vp.profile is None or level is None:
+            return True
+        score = await asyncio.to_thread(vp.score, pcm)
+        if score is None:
+            return not scanning  # أثناء الكلام ننتظر حتى يكفي للحكم
+        # المقطع أثناء الكلام قصير ونتيجته أقل ثباتًا، فنطلب تشابهًا أعلى قبل أن نلتفت
+        if score >= level + (0.12 if scanning else -slack):
+            return True
+        if not scanning:
+            log.info("صوت لا يشبه صاحب الجهاز (%.2f)", score)
+        return False
+
+    async def _start_enroll(self) -> None:
+        await self.interrupt()
+        self._cancel_window()
+        if not self.core.voiceprint or not self.mic_on:
+            await self.send("error", message="لا يمكن تسجيل الصوت الآن. تأكد من تشغيل الميكروفون.")
+            return
+        self.segmenter.reset()
+        self.enroll = []
+        await self.set_state("listening")
+        await self._enroll_prompt()
+
+    async def _enroll_prompt(self, note: str = "") -> None:
+        n = len(self.enroll)
+        await self.send("enroll", step=n + 1, total=SAMPLES_NEEDED, text=ENROLL_LINES[n], note=note)
+
+    async def _enroll_sample(self, pcm: bytes) -> None:
+        vp = self.core.voiceprint
+        e = await asyncio.to_thread(vp.embed, pcm)
+        if self.enroll is None or len(self.enroll) >= SAMPLES_NEEDED:
+            return
+        if e is None:
+            return await self._enroll_prompt("لم أسمعك جيدًا، أعد من فضلك.")
+        if self.enroll and max(float(e @ x) for x in self.enroll) < 0.25:
+            return await self._enroll_prompt("يبدو هذا صوتًا مختلفًا، أعد من فضلك.")
+        self.enroll.append(e)
+        if len(self.enroll) < SAMPLES_NEEDED:
+            return await self._enroll_prompt()
+        vp.save(self.enroll)
+        self.enroll = None
+        await self.send("enroll_done")
+        self._start_turn(self._speak_line(f"حفظت صوتك، {self.s.user_title}. من الآن أستجيب لك وحدك."))
 
     def _drop_speculative(self) -> None:
         if self.speculative:
@@ -244,6 +308,8 @@ class Session:
             if score > 0.15:
                 log.info("كلام يشبه الاسم، ولم ألتفت له (%.2f)", score)
             return None
+        if not await self._is_owner(pcm[max(0, end - 20800) * 2:]):
+            return None
         # نرسل ما يبدأ من الاسم، لا ما قيل قبله؛ إلا إن جاء الاسم في آخر الجملة
         if len(pcm) // 2 - end > 16000:
             pcm = pcm[max(0, end - 22400) * 2:]
@@ -291,6 +357,11 @@ class Session:
             await self.set_state("idle")
 
     async def _voice_turn(self, pcm: bytes, early: asyncio.Task | None, ended: float) -> None:
+        if not self.trusted and not await self._is_owner(pcm):
+            if early:
+                early.cancel()
+            await self._after_reply()
+            return
         self.carry = pcm
         await self.set_state("thinking")
         try:
@@ -309,6 +380,9 @@ class Session:
         await self._respond(rest if called else text, ended)
 
     async def _answer_pending(self, pcm: bytes, early: asyncio.Task | None) -> None:
+        if not await self._is_owner(pcm, slack=0.1):
+            await self.send("error", message="لم أتعرف على صوتك. وافق أو ارفض من النافذة.")
+            return
         text = await (early or self._transcribe(pcm, True))
         if not text or not self.pending or self._is_own_voice(text):
             return
@@ -321,6 +395,7 @@ class Session:
     async def listen(self) -> None:
         """يستمع 8 ثوانٍ دون حاجة لكلمة التفعيل، ثم يعود إلى السكون."""
         self._cancel_window()
+        self.trusted = False
         if not self.mic_on:
             await self.set_state("idle")
             return
@@ -488,6 +563,8 @@ class Session:
         self.language = "ar" if is_arabic(text) else "en"
         await self.set_state("thinking")
         await self.send("transcript", text=text)
+        if instant := quick.match(text, self.core.quick_names):
+            return await self._run_quick(text, instant)
         convo.messages.append({"role": "user", "content": text})
         self._open_tts()  # نفتح اتصال الصوت بالتوازي مع التفكير لتوفير زمن المصافحة
 
@@ -502,6 +579,28 @@ class Session:
         await self._drain_speech()
         self._spawn(convo.compact(self.core.groq))
         await self._after_reply()
+
+    async def _run_quick(self, text: str, q: quick.Quick) -> None:
+        """أمر معروف: ننفذه مباشرة، ولا نقول إنه تم إلا إن أكدت الأداة ذلك."""
+        self._open_tts()
+        ctx = ToolContext(self.s, self.core.db, self.core.http, self._confirm, self.core.conversation.reset)
+        await self.send("tool_call", id="quick", name=q.tool)
+        r = await self.core.registry.execute(q.tool, json.dumps(q.args), ctx)
+        await self.send("tool_result", id="quick", name=q.tool, ok=r["ok"])
+        reply = q.reply(r["result"]) if r["ok"] else r["error"]
+        log.info("أمر فوري %s: %s", q.tool, "نجح" if r["ok"] else r["error"])
+        self.core.conversation.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
+        await self._speak_line(reply)
+
+    async def _speak_line(self, text: str) -> None:
+        await self.send("response_delta", text=text)
+        self._say(text)
+        await self.send("response_end")
+        await self._drain_speech()
+        await self._after_reply()
+
+    async def brief(self) -> None:
+        self._start_turn(self._respond("أعطني ملخص الصباح", time.perf_counter()))
 
     async def _stream_reply(self, tools: list[dict] | None) -> list[ToolCall]:
         convo, splitter = self.core.conversation, SentenceSplitter()
@@ -545,6 +644,9 @@ class Session:
         try:
             for c in calls:
                 await self.send("tool_call", id=c.id, name=c.name)
+                tool = self.core.registry.tools.get(c.name)
+                if tool and tool.notice and not self.spoken:
+                    self._say(tool.notice[0 if self.language == "ar" else 1])
                 results[c.id] = await self.core.registry.execute(c.name, c.arguments, ctx)
                 log.info("أداة %s: %s", c.name, "نجحت" if results[c.id]["ok"] else results[c.id].get("error"))
                 await self.send("tool_result", id=c.id, name=c.name, ok=results[c.id]["ok"])
