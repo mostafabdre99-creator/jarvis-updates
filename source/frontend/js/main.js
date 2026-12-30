@@ -38,15 +38,20 @@ function assistant() {
     toast.textContent = text.replaceAll('.env', '\u2066.env\u2069'); toast.hidden = false; clearTimeout(toastTimer);
     if (ms) toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
   };
-  const setState = (s) => { state = s; effects.setState(s); document.title = `J.A.R.V.I.S. ${s}`; };
+  const setState = (s) => { state = s; effects.setState(s); };
+  // الحبّاية أعلى الشاشة (داخل البرنامج فقط): نفس الأحداث، ومستوى الصوت الحقيقي
+  const hud = (type, data = {}) => window.jarvisShell?.hud({ type, ...data });
+  if (window.jarvisShell) setInterval(() => {
+    if (state === 'listening') hud('level', { value: audio.inputLevel() }); else if (state === 'speaking') hud('level', { value: audio.outputLevel() });
+  }, 40);
   const issues = [];
 
   const handlers = {
     hello: (m) => { audio.rate = m.sample_rate; issues.length = 0; },
-    state: (m) => setState(m.state),
-    transcript: (m) => { transcript.textContent = m.text; response.textContent = ''; fresh = false; },
+    state: (m) => { setState(m.state); hud('state', { state: m.state, quiet: m.quiet === true }); },
+    transcript: (m) => { hud('heard', { text: m.text }); transcript.textContent = m.text; response.textContent = ''; fresh = false; },
     response_start: () => { transcript.textContent = ''; response.textContent = ''; fresh = false; },
-    response_delta: (m) => { if (fresh) { response.textContent = ''; fresh = false; } response.append(m.text); response.scrollTop = response.scrollHeight; },
+    response_delta: (m) => { hud('said', { text: m.text }); if (fresh) { response.textContent = ''; fresh = false; } response.append(m.text); response.scrollTop = response.scrollHeight; },
     tool_call: () => { if (response.textContent) response.append(' '); },
     list: (m) => {
       const ol = document.createElement('ol');
@@ -59,7 +64,7 @@ function assistant() {
       response.append(ol);
     },
     tool_result: () => {},
-    step: (m) => { transcript.textContent = m.text; },
+    step: (m) => { hud('step', { text: m.text }); transcript.textContent = m.text; },
     camera: async (m) => {
       try { await camera.setLive(m.on); } catch { notice('لم أستطع فتح الكاميرا. تأكد أنها موصلة وغير مستخدمة في برنامج آخر.'); }
     },
@@ -90,12 +95,12 @@ function assistant() {
     metrics: (m) => console.info('latency', m),
     error: (m) => notice(m.message),
     notice: (m) => { issues.push(m.message); notice(issues.join('\n'), 12000); },
-    confirmation_request: (m) => {
+    confirmation_request: (m) => { hud('ask', { text: m.message });
       confirmId = m.id; $('confirm-text').textContent = m.message;
       if (!dialog.open) dialog.showModal();
       $('no').focus();
     },
-    confirmation_closed: (m) => { if (m.id === confirmId) { confirmId = null; dialog.close(); } },
+    confirmation_closed: (m) => { hud('answered'); if (m.id === confirmId) { confirmId = null; dialog.close(); } },
   };
 
   const socket = new Socket((m) => handlers[m.type]?.(m), (status) => {
@@ -169,6 +174,7 @@ function assistant() {
     if (action === 'forget') socket.send('forget_voice');
     else if (await micOn()) socket.send('enroll');
   };
+  window.jarvisAnswer = (yes) => { if (confirmId) $(yes ? 'yes' : 'no').click(); };
   window.jarvisForgetPhone = () => socket.send('forget_phone');
   window.jarvisSpeed = () => socket.send('speedtest');
   if (query.has('app')) audio.unlock();

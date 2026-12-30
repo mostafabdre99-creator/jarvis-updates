@@ -22,6 +22,10 @@ def pick(ctx, name):
     near = [a for s, a in found if s >= max(0.7, top - CLOSE)]
     if top >= SURE and (len(near) == 1 or top >= 0.995 or top - found[1][0] >= CLOSE):
         return found[0][1], []
+    if top >= SURE:   # أكثر من واحد يشبه الاسم: ما اعتاد فتحه أولى من سؤاله كل مرة
+        counts = sorted(((apps_module.used(ctx.db, a.target), i) for i, a in enumerate(near)), reverse=True)
+        if counts[0][0] > counts[1][0]:
+            return near[counts[0][1]], []
     return None, near[:4]
 
 
@@ -80,6 +84,7 @@ def open_item(ctx, name, site=False, search="", browser=None, new_tab=False):
     if app:
         try:
             apps_module.launch(app.target)
+            apps_module.note_use(ctx.db, app.target)
             if app.loose:
                 apps_module.trust(ctx.db, app.target)   # وافق عليه الآن، فلا نسأل عنه كل مرة
         except OSError:

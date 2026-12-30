@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import os
 import time
@@ -51,12 +52,8 @@ async def test_arabic_called_urdu_is_not_heard_twice(make, mock):
 
 
 async def test_too_large_for_one_model_moves_on(make, mock):
-    connect = await make(gemini_api_key="k")
-    for m in connect.core.groq.chat_models:
-        if m.provider == "gemini":
-            m.base = port(connect) + "/gemini/v1"
-    mock.replies.extend([413, 413])
-    c = await connect()
+    mock.replies.extend([413, 400])
+    c = await (await make(gemini_api_key="k"))()
     await c.send("text", text="احكيلي حاجة")
     await c.wait("response_end")
     assert c.text() == mock.default_reply and not [e for e in c.events if e["type"] == "error"]
@@ -73,18 +70,52 @@ async def test_model_told_which_language(make, mock):
 
 
 # ---------- العقول الاحتياطية ----------
-async def test_limits_move_to_other_provider(make, mock):
-    connect = await make(gemini_api_key="gem-key", gemini_base_url="set-below")
-    core = connect.core
-    for m in core.groq.chat_models:
-        if m.provider == "gemini":
-            m.base = port(connect) + "/gemini/v1"
-    mock.limited = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
+async def test_gemini_first_and_groq_only_when_needed(make, mock):
+    connect = await make(gemini_api_key="gem-key")
     c = await connect()
     await c.send("text", text="احكيلي حاجة")
-    await c.wait("response_end")
-    assert mock.auth[-1] == "gemini:Bearer gem-key" and c.text() == mock.default_reply
-    assert "gsk" not in "".join(a for a in mock.auth if a.startswith("gemini"))
+    await c.wait("audio_end")
+    assert set(mock.auth) == {"gemini:Bearer gem-key"}
+    mock.limited = {"gemini"}
+    n = len(c.events)
+    await c.send("text", text="احكيلي تاني")
+    await c.wait("audio_end", since=n)
+    assert mock.auth[-1].startswith("openai:") and "gem-key" not in mock.auth[-1]
+
+
+async def test_works_with_gemini_alone(make, mock):
+    connect = await make(gemini_api_key="gem-key", groq_api_key="")
+    mock.replies.append("كم الساعة")
+    c = await connect()
+    await c.send("activate")
+    await c.wait("state", state="listening")
+    await c.say()
+    await c.wait("audio_end")
+    assert "الساعة" in c.text() and mock.stt_calls == 0 and not connect.core.issues
+
+
+async def test_silence_from_gemini_is_silence(make, mock):
+    c = await (await make(gemini_api_key="k"))()
+    mock.replies.append("-")
+    await c.send("activate")
+    await c.wait("state", state="listening")
+    await c.say()
+    await asyncio.sleep(0.4)
+    assert not [e for e in c.events if e["type"] == "transcript"]
+
+
+def test_schemas_fit_each_service():
+    from backend.registry import Registry
+    s = Settings(groq_api_key="g", gemini_api_key="k")
+    schemas = Registry.discover().schemas(s)
+    before = str(schemas)
+    pickm = lambda p: next(m for m in providers.chat_models(s) if m.provider == p)
+    f = lambda tools, n: next(t["function"] for t in tools if t["function"]["name"] == n)
+    groq, gemini = pickm("groq").tools(schemas), pickm("gemini").tools(schemas)
+    b = f(groq, "open_item")["parameters"]["properties"]
+    assert b["browser"]["type"] == ["string", "null"] and None in b["browser"]["enum"] and b["name"]["type"] == "string"
+    assert "parameters" not in f(gemini, "read_clipboard") and f(gemini, "open_item")["parameters"]["properties"]["browser"]["type"] == "string"
+    assert str(schemas) == before
 
 
 async def test_broken_paid_key_does_not_stop_him(make, mock):
@@ -97,8 +128,6 @@ async def test_broken_paid_key_does_not_stop_him(make, mock):
     await c.send("text", text="احكيلي حاجة")
     await c.wait("response_end")
     assert c.text() == mock.default_reply
-    core.set_first_brain("groq")
-    assert core.groq.chat_models[0].provider == "custom"  # المدفوع يبقى أولًا
 
 
 def test_gemini_signature_goes_only_to_gemini():
@@ -122,7 +151,6 @@ def test_paid_key_never_leaves_over_plain_http(tmp_path, monkeypatch):
 
 async def test_hearing_continues_with_gemini(make, mock):
     connect = await make(gemini_api_key="gem-key")
-    connect.core.settings.gemini_base_url = port(connect) + "/gemini/v1"
     mock.stt_limited = True
     mock.replies.append("كم الساعة")
     c = await connect()
@@ -253,14 +281,10 @@ def test_brightness_steps():
     assert [pc_care._target(50, a, 30) for a in ("set", "up", "down")] == [30, 70, 30] and pc_care._target(95, "up", 0) == 100
 
 
-async def test_speed_test_reports_and_picks(make, mock):
-    connect = await make(gemini_api_key="k")
-    core = connect.core
-    for m in core.groq.chat_models:
-        if m.provider == "gemini":
-            m.base = port(connect) + "/gemini/v1"
-    c = await connect()
+async def test_speed_test_reports_everything(make, mock, monkeypatch):
+    c = await (await make(gemini_api_key="k"))()
+    mock.replies.extend(["تمام", "تمام", "أنا جاهز يا سيدي"])
     await c.send("speedtest")
     rows = (await c.wait("report"))["rows"]
-    assert {r["kind"] for r in rows} == {"التفكير", "صوت جارفيس", "الصوت الاحتياطي"} and all(r["seconds"] is not None for r in rows)
+    assert [r["kind"] for r in rows] == ["الصوت", "التفكير", "التفكير", "السمع"] and all(r["seconds"] is not None for r in rows), rows
     await c.wait("audio_end")

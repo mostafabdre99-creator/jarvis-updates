@@ -17,19 +17,18 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import speedtest, tabs, usage
+from . import local_voice, tabs, usage
 from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
 from .db import DB
 from .fileindex import REFRESH, FileIndex
-from .fish_client import FishClient
 from .groq_client import GroqClient
 from .phrases import Phrases
 from .registry import Registry
 from .session import Session
-from .speech import Health
 from .telegram import Telegram
+from .voice import Voice
 from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
 
@@ -47,16 +46,13 @@ class Core:
         self.db = DB(settings.db_path)
         self.http = httpx.AsyncClient(limits=httpx.Limits(keepalive_expiry=120))
         self.groq = GroqClient(settings, self.http)
-        self.fish = FishClient(settings, self.http)
         self.registry = Registry.discover()
         home = Path(settings.db_path).parent
         self.apps, self.files = AppIndex(home), FileIndex(home)
-        self.health = Health()   # سرعة Fish الآن
-        self.phrases = Phrases(settings, self.fish, home, self.health)
+        self.phrases = Phrases(home)
+        self.voice = Voice(settings, self.http, self.phrases)
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
-        if first := speedtest.load_order(self.db):
-            self.set_first_brain(first, save=False)
         self.wake_model = load_wake_model()
         self.voiceprint = load_voiceprint(Path(settings.db_path).parent)
         if self.wake_model and settings.wake_sensitivity == "high":
@@ -65,15 +61,6 @@ class Core:
             self.issues.append({"key": "WAKE", "message": "كاشف الاسم لا يعمل على هذا الجهاز. انقر على الدائرة كي أسمعك."})
         self.session: Session | None = None
         self.telegram = Telegram(self)
-        self._tts_off_until = 0.0
-
-    @property
-    def tts_ready(self) -> bool:
-        return self.settings.tts_configured and time.monotonic() >= self._tts_off_until
-
-    @property
-    def can_speak(self) -> bool:
-        return self.tts_ready or self.settings.backup_voice
 
     @staticmethod
     def is_open(name: str) -> bool:
@@ -113,19 +100,11 @@ class Core:
 
     async def warm_voice(self) -> None:
         await asyncio.sleep(4)
-        await self.phrases.run(lambda: bool(self.session and not self.session.available()), lambda: self.tts_ready)
-
-    def set_first_brain(self, provider: str, save: bool = True) -> None:
-        """يقدم مزودًا على غيره. مفتاح المستخدم المدفوع يبقى أولًا دائمًا."""
-        self.groq.chat_models.sort(key=lambda m: (m.provider != "custom", m.provider != provider))
-        if save:
-            self.db.run("INSERT OR REPLACE INTO meta VALUES('first_brain',?)", json.dumps(provider))
-
-    def disable_tts(self, seconds: float) -> None:
-        self._tts_off_until = time.monotonic() + seconds
+        await local_voice.installed()
+        await self.phrases.warm(self.voice, lambda: bool(self.session and not self.session.available()))
 
     async def validate(self) -> None:
-        found = sum(await asyncio.gather(self.groq.validate(), self.fish.validate()), [])
+        found = await self.groq.validate()
         self.issues += found
         if self.session:
             for issue in found:

@@ -126,6 +126,7 @@ def open_number(ctx, number, show_folder=False):
     x = _item(number)
     if x.kind == "app":
         apps_module.launch(x.target)
+        apps_module.note_use(ctx.db, x.target)
         return {"opened": x.label}
     path = Path(x.target)
     if not path.exists():

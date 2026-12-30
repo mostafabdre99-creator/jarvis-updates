@@ -14,10 +14,6 @@ ROOT = Path(__file__).resolve().parent.parent
 # مجلد بيانات المستخدم: البرنامج المثبَّت يمرره كي تبقى المفاتيح والذاكرة بعد التحديث
 HOME = Path(os.environ.get("JARVIS_HOME") or ROOT)
 
-# المحركات المقبولة في ترويسة `model` لنقطة /v1/tts.
-# مهم: Fish تُحوِّل أي اسم غير معروف إلى s3-pro وتحاسب عليه، لذا نتحقق هنا بأنفسنا.
-FISH_ENGINES = {"s1", "s2-pro", "s2.1-pro", "s2.1-pro-free", "drama-3", "s3-pro", "s3-pro-free"}
-
 
 @dataclass
 class Settings:
@@ -35,15 +31,13 @@ class Settings:
     gmail_address: str = ""
     gmail_password: str = field(default="", repr=False)
     telegram_token: str = field(default="", repr=False)
-    fish_api_key: str = field(default="", repr=False)
-    fish_voice_id: str = ""
-    fish_tts_model: str = "s3-pro-free"
     assistant_name: str = "Jarvis"
     user_title: str = "سيدي"
     timezone: str = "Africa/Cairo"
     default_city: str = ""
     wake_sensitivity: str = "normal"
-    backup_voice: bool = True   # صوت مجاني حين يتأخر Fish
+    voice_gender: str = "male"
+    voice_speed: str = "normal"
     speech_language: str = "auto"   # تلقائي بين العربية والإنجليزية. ar أو en للاختبار فقط
     voice_lock: str = "normal"
     brief_time: str = ""
@@ -51,20 +45,11 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8000
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    fish_base_url: str = "https://api.fish.audio"
     db_path: Path = HOME / "data" / "jarvis.db"
 
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
-
-    @property
-    def fish_ws_url(self) -> str:
-        return self.fish_base_url.replace("http", "ws", 1) + "/v1/tts/live"
-
-    @property
-    def tts_configured(self) -> bool:
-        return bool(self.fish_api_key and self.fish_voice_id and self.fish_tts_model in FISH_ENGINES)
 
 
 def safe_base(url: str) -> str:
@@ -95,14 +80,12 @@ def load_settings(env_file: Path | None = None) -> Settings:
         gmail_address=get("GMAIL_ADDRESS"),
         gmail_password=get("GMAIL_APP_PASSWORD").replace(" ", ""),
         telegram_token=get("TELEGRAM_BOT_TOKEN"),
-        fish_api_key=get("FISH_API_KEY"),
-        fish_voice_id=get("FISH_VOICE_MODEL_ID"),
-        fish_tts_model=get("FISH_TTS_MODEL", d.fish_tts_model),
         assistant_name=get("ASSISTANT_NAME", d.assistant_name),
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
-        backup_voice=get("BACKUP_VOICE", "1") == "1",
+        voice_gender=get("VOICE_GENDER", "male"),
+        voice_speed=get("VOICE_SPEED", "normal"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",
@@ -110,7 +93,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         host=get("HOST", d.host),
         port=int(get("PORT", str(d.port))),
         groq_base_url=get("GROQ_BASE_URL", d.groq_base_url).rstrip("/"),
-        fish_base_url=get("FISH_BASE_URL", d.fish_base_url).rstrip("/"),
         db_path=Path(get("JARVIS_DB", str(d.db_path))),
     )
 
@@ -118,22 +100,11 @@ def load_settings(env_file: Path | None = None) -> Settings:
 def static_issues(s: Settings) -> list[dict]:
     """مشاكل تُكتشف دون اتصال بالإنترنت."""
     issues = []
-    silent = "سأرد بالصوت الاحتياطي." if s.backup_voice else "سأرد نصًا دون صوت."
-
     def add(key: str, message: str) -> None:
         issues.append({"key": key, "message": message})
 
-    if not s.groq_api_key:
-        add("GROQ_API_KEY", "المفتاح GROQ_API_KEY ناقص في ملف .env. لا يمكنني السمع بدونه.")
-    if not s.fish_api_key:
-        add("FISH_API_KEY", f"المفتاح FISH_API_KEY ناقص في ملف .env. {silent}")
-    if not s.fish_voice_id:
-        add("FISH_VOICE_MODEL_ID", f"FISH_VOICE_MODEL_ID ناقص في ملف .env. {silent}")
-    elif s.fish_voice_id in FISH_ENGINES:
-        add("FISH_VOICE_MODEL_ID", "FISH_VOICE_MODEL_ID يحمل اسم محرك. ضع فيه معرّف الصوت من صفحة الصوت.")
-    if s.fish_tts_model not in FISH_ENGINES:
-        add("FISH_TTS_MODEL",
-            f"اسم المحرك FISH_TTS_MODEL={s.fish_tts_model} غير معروف. القيم المقبولة: {', '.join(sorted(FISH_ENGINES))}.")
+    if not (s.gemini_api_key or s.groq_api_key):
+        add("GEMINI_API_KEY", "لا يوجد مفتاح للسمع والتفكير. ضع مفتاح Gemini المجاني في الإعدادات.")
     try:
         s.tz
     except Exception:
@@ -159,7 +130,7 @@ class RedactingFormatter(logging.Formatter):
 def setup_logging(s: Settings) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s",
-                                            [s.groq_api_key, s.fish_api_key, s.gemini_api_key, s.nvidia_api_key, s.custom_api_key,
+                                            [s.groq_api_key, s.gemini_api_key, s.nvidia_api_key, s.custom_api_key,
                                              s.calendar_ics, s.gmail_password, s.telegram_token]))
     root = logging.getLogger()
     root.handlers = [handler]

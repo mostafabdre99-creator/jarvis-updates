@@ -10,7 +10,7 @@ import uuid
 
 import httpx
 
-from . import agent, backup_voice
+from . import agent, voice
 from .conversation import Conversation
 from .errors import ServiceError
 from .text import speakable
@@ -155,19 +155,10 @@ class Telegram:
         return await self.core.groq.transcribe_file(r.content, "voice.ogg", "audio/ogg", self.core.vocabulary())
 
     async def _speak(self, text: str) -> None:
-        """على الهاتف يمكن أن ننتظر صوت جارفيس قليلًا، ثم نكتفي بالاحتياطي."""
-        text = speakable(text)[:700]
-        mp3 = None
-        if self.core.tts_ready:
-            try:
-                mp3 = await asyncio.wait_for(self.core.fish.mp3(text), 6 if not self.core.health.good else 20)
-            except (ServiceError, asyncio.TimeoutError):
-                pass
-        if not mp3 and self.core.settings.backup_voice:
-            try:
-                mp3 = await backup_voice.fetch(text)
-            except ServiceError:
-                return
+        try:
+            mp3 = await voice.fetch(speakable(text)[:700])
+        except ServiceError:
+            return   # النص وصله بالفعل
         if mp3:
             await self.call("sendVoice", 40, files={"voice": ("jarvis.mp3", mp3, "audio/mpeg")}, chat_id=str(self.owner))
 

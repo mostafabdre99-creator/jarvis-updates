@@ -7,7 +7,7 @@ import pytest
 import websockets
 
 from backend import session as session_module
-from tests.conftest import SECRET_FISH, SECRET_GROQ, SPEECH
+from tests.conftest import SECRET_GEMINI, SECRET_GROQ, SPEECH
 
 
 async def test_text_turn_speaks_with_chosen_voice(make, mock):
@@ -17,8 +17,6 @@ async def test_text_turn_speaks_with_chosen_voice(make, mock):
     await c.wait("state", state="idle", since=3)
     assert c.text() == mock.default_reply
     assert mock.spoken == [mock.default_reply]
-    assert mock.tts_requests[0]["reference_id"] == "voice-id"
-    assert mock.tts_headers[0]["model"] == "s3-pro-free"
     states = [e["state"] for e in c.events if e["type"] == "state"]
     assert states == ["idle", "thinking", "speaking", "idle"]
     chunks = [e for e in c.events if e["type"] == "audio_chunk"]
@@ -141,23 +139,6 @@ async def test_reminder_is_spoken_and_survives_restart(make, mock):
     assert second.core.db.one("SELECT delivered FROM reminders")["delivered"] == 1
 
 
-async def test_fish_no_credit_falls_back_to_text(make, mock):
-    mock.ws_status = 402
-    c = await (await make())()
-    await c.send("text", text="مرحبا")
-    assert "رصيد Fish Audio غير كافٍ" in (await c.wait("error"))["message"]
-    await c.wait("response_end")
-    assert c.text() == mock.default_reply
-
-
-async def test_fish_live_down_uses_http(make, mock):
-    mock.ws_status = 503
-    c = await (await make())()
-    await c.send("text", text="مرحبا")
-    await c.wait("audio_end")
-    assert mock.spoken == [mock.default_reply]
-
-
 async def test_groq_retries_then_recovers(make, mock):
     mock.replies.extend([429, 503])
     c = await (await make())()
@@ -175,11 +156,11 @@ async def test_groq_failure_shows_error_state(make, mock):
 
 
 async def test_startup_names_the_bad_setting(make, mock):
-    mock.key_status = 401
-    connect = await make(fish_voice_id="unknown")
+    mock.key_status, mock.bad_key = 401, {"gemini"}
+    connect = await make(gemini_api_key="bad")
     c = await connect()
     await c.wait("notice", key="GROQ_API_KEY")
-    await c.wait("notice", key="FISH_VOICE_MODEL_ID")
+    await c.wait("notice", key="GEMINI_API_KEY")
 
 
 async def test_other_sites_cannot_connect(make):
@@ -194,12 +175,13 @@ async def test_other_sites_cannot_connect(make):
 
 
 async def test_keys_never_reach_browser(make, mock, caplog):
-    c = await (await make())()
+    c = await (await make(gemini_api_key=SECRET_GEMINI))()
     mock.replies.append(401)
+    mock.bad_key = {"gemini"}
     await c.send("text", text="ما هي مفاتيحك؟")
     await c.wait("error")
     sent = json.dumps(c.events) + caplog.text + json.dumps(mock.chats)
-    assert SECRET_GROQ not in sent and SECRET_FISH not in sent
+    assert SECRET_GROQ not in sent and SECRET_GEMINI not in sent
 
 
 async def test_voice_off_replies_in_text_only(make, mock):

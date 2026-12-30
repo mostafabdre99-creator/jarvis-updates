@@ -1,13 +1,13 @@
-"""بديل محلي لـ Groq وFish Audio، لاختبار المسار كاملًا دون مفاتيح أو رصيد."""
+"""بديل محلي لـ Groq وGemini، لاختبار المسار كاملًا دون مفاتيح أو رصيد."""
 import asyncio
+import base64
 import json
 import math
 import struct
 from collections import deque
 
-import ormsgpack
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
 
 def tone(seconds: float, rate: int = 24000) -> bytes:
@@ -23,17 +23,13 @@ class Mock:
         self.default_reply = "الساعة الآن السادسة، سيدي."
         self.chats: list[dict] = []
         self.spoken: list[str] = []
-        self.tts_headers: list[dict] = []
-        self.tts_requests: list[dict] = []
-        self.tts_status = 200
-        self.ws_status = 200
         self.token_delay = 0.0
         self.audio_seconds = 0.3
-        self.handshake = 0.0              # زمن فتح اتصال الصوت
-        self.tts_delay = 0.0
-        self.backup: list[str] = []       # ما قيل بالصوت الاحتياطي
-        self.backup_down = False
-        self.slow_text = ""
+        self.voice_delay = 0.02
+        self.edge_down = False            # خدمة Microsoft لا ترسل صوتًا
+        self.windows_voice = True
+        self.windows: list[str] = []
+        self.gemini_said: list[str] = []
         self.languages: deque[str] = deque()   # اللغة التي يعلنها Whisper
         self.looks: list[dict] = []
         self.bad_key: set[str] = set()         # عناوين مزودين مفاتيحهم مرفوضة
@@ -58,9 +54,16 @@ class Mock:
                 return JSONResponse({"error": {"message": "bad key"}}, self.key_status)
             return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "qwen/qwen3.8-27b"}, {"id": "openai/gpt-oss-20b"}, {"id": "whisper-large-v3"}, {"id": "whisper-large-v3-turbo"}]}
 
-        @app.get("/model/{mid}")
-        async def model(mid: str):
-            return {"title": "voice"} if mid == "voice-id" else JSONResponse({"message": "no"}, 404)
+        @app.get("/gemini/v1/models")
+        async def gemini_models():
+            if "gemini" in self.bad_key:
+                return JSONResponse([{"error": {"message": "bad key"}}], 400)
+            return {"data": [{"id": f"models/{m}"} for m in ("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite")]}
+
+        @app.post("/gemini/v1/models/{call}")
+        async def gemini_voice(call: str, request: Request):
+            self.gemini_said.append((await request.json())["contents"][0]["parts"][0]["text"])
+            return {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(tone(0.3)).decode()}}]}}]}
 
         @app.post("/openai/v1/audio/transcriptions")
         async def stt(request: Request):
@@ -83,7 +86,7 @@ class Mock:
             if not body.get("stream") and isinstance(body["messages"][0]["content"], list):
                 self.looks.append(body)
                 return {"choices": [{"message": {"content": self.replies.popleft() if self.replies else "أرى متصفحًا مفتوحًا."}}]}
-            if body["model"] in self.limited:
+            if where in self.limited or body["model"] in self.limited:
                 return JSONResponse({"error": {"message": "limit"}}, 429, headers={"retry-after": "30"})
             self.chats.append(body)
             reply = self.replies.popleft() if self.replies else self.default_reply
@@ -105,40 +108,4 @@ class Mock:
                 yield "data: [DONE]\n\n"
             return StreamingResponse(stream(), media_type="text/event-stream")
 
-        @app.post("/v1/tts")
-        async def tts(request: Request):
-            body = await request.json()
-            if self.tts_status != 200:
-                return JSONResponse({"status": self.tts_status, "message": "mock"}, self.tts_status)
-            self.spoken.append(body["text"])
-            return Response(tone(self.audio_seconds), media_type="application/octet-stream")
-
-        @app.websocket("/v1/tts/live")
-        async def live(ws: WebSocket):
-            self.tts_headers.append(dict(ws.headers))
-            if self.ws_status != 200:
-                await ws.send_denial_response(JSONResponse({"message": "mock"}, self.ws_status))
-                return
-            await asyncio.sleep(self.handshake)
-            await ws.accept()
-            buf = ""
-            try:
-                while True:
-                    m = ormsgpack.unpackb(await ws.receive_bytes())
-                    if m["event"] == "start":
-                        self.tts_requests.append(m["request"])
-                    elif m["event"] == "text":
-                        buf += m["text"]
-                    elif m["event"] == "flush" and buf.strip():
-                        slow = self.slow_text and self.slow_text in buf
-                        self.spoken.append(buf.strip())
-                        buf = ""
-                        await asyncio.sleep(5 if slow else self.tts_delay)
-                        pcm = tone(self.audio_seconds)
-                        for i in range(0, len(pcm), 4801):  # حجم فردي عمدًا
-                            await ws.send_bytes(ormsgpack.packb({"event": "audio", "audio": pcm[i:i + 4801]}))
-                    elif m["event"] == "stop":
-                        await ws.send_bytes(ormsgpack.packb({"event": "finish", "reason": "stop"}))
-            except (WebSocketDisconnect, RuntimeError):
-                pass
         return app

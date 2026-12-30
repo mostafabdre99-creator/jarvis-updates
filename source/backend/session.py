@@ -11,12 +11,12 @@ from datetime import datetime
 
 from fastapi import WebSocket
 
-from . import quick, speedtest
+from . import games, quick, speedtest
 from .errors import ServiceError
-from .fish_client import SAMPLE_RATE, SpeechStream
 from .groq_client import ToolCall
 from .registry import ToolContext, ToolError
 from .speech import Speaker
+from .voice import SAMPLE_RATE
 from .text import SentenceSplitter, WakeWord, is_arabic, is_echo, language_of, normalize, parse_yes_no, sounds_finished
 from .vad import Segmenter, load_vad
 from .voiceprint import LEVELS, SAMPLES_NEEDED
@@ -38,6 +38,7 @@ class Session:
         self.ws, self.core, self.s = ws, core, core.settings
         self.state = "idle"
         self.closed = False
+        self.quiet = False
         self.voice_on = True
         self.mic_on = False
         self.segmenter = Segmenter(load_vad())
@@ -49,7 +50,6 @@ class Session:
         self.segment_active = False
         self.woken = False            # سمعنا الاسم في المقطع الحالي
         self.scan: asyncio.Task | None = None
-        self.warm_tts: SpeechStream | None = None   # اتصال صوت مفتوح مسبقًا
         self.emit = None                            # يرسل صوتًا على مسار الرد الحالي
         self.last_pcm, self.last_end = b"", 0.0     # آخر مقطع، لو أكمل المستخدم جملته بعد سكتة
         self.scan_at = 0
@@ -85,8 +85,10 @@ class Session:
 
     async def set_state(self, state: str) -> None:
         if state != self.state:
+            if self.state == "idle":
+                self.quiet = games.playing(self.core.apps)   # فوق الألعاب لا يظهر شيء
             self.state = state
-            await self.send("state", state=state)
+            await self.send("state", state=state, quiet=self.quiet)
 
     def _spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -111,8 +113,6 @@ class Session:
         self._resolve(False)
         await self.interrupt(notify=False)
         self._cancel_window()
-        if self.warm_tts:
-            await self.warm_tts.cancel()
         for task in list(self.background):
             task.cancel()
 
@@ -231,21 +231,8 @@ class Session:
             await self._speech_ended(pcm)
 
     def _prewarm(self) -> None:
-        """يفتح اتصال الصوت وGroq بينما المستخدم ما زال يتكلم."""
+        """يفتح الاتصال بالعقل بينما المستخدم ما زال يتكلم، فنوفر زمن المصافحة."""
         self._spawn(self.core.groq.warm())
-        if self.tts or not self.voice_on or not self.core.tts_ready or not self.core.health.good or (self.warm_tts and self.warm_tts.usable):
-            return
-
-        async def unused(_: bytes) -> None:
-            pass
-        stream = self.warm_tts = SpeechStream(self.core.fish, unused)
-
-        async def expire() -> None:
-            await asyncio.sleep(25)
-            if self.warm_tts is stream:
-                self.warm_tts = None
-                await stream.cancel()
-        self._spawn(expire())
 
     def _scan_for_name(self) -> None:
         """يفحص آخر ثانيتين كل 200 مللي ثانية أثناء الكلام، ليلتفت فور سماع اسمه."""
@@ -538,7 +525,7 @@ class Session:
 
     # ---------- الكلام ----------
     def _open_tts(self) -> None:
-        if self.tts or not self.voice_on or not self.core.can_speak:
+        if self.tts or not self.voice_on:
             return
         self.stream += 1
         stream, seq = self.stream, 0
@@ -558,14 +545,13 @@ class Session:
             await self.send("audio_chunk", stream=stream, seq=seq, data=base64.b64encode(pcm).decode())
             seq += 1
         self.emit = on_audio
-        warm, self.warm_tts = self.warm_tts, None
-        self.tts = Speaker(self.core.fish, self.core.health, on_audio, self.core.tts_ready, self.s.backup_voice, warm)
+        self.tts = Speaker(self.core.voice, on_audio)
 
     async def _filler(self, ended: float) -> None:
         """إن تأخر الرد نقول "لحظة" فورًا من الصوت المحفوظ، فلا يبقى المستخدم في صمت."""
         await asyncio.sleep(max(0.0, ended + FILLER_AFTER - time.perf_counter()))
         stream = self.stream
-        if self.tts and not self.tts.got_audio and not self.pending and self.state == "thinking" and self.emit and self.core.health.good:
+        if self.tts and not self.tts.got_audio and not self.pending and self.state == "thinking" and self.emit and self.core.voice.good:
             pcm = self.core.phrases.filler(self.language)
             if pcm and stream == self.stream:
                 self.timing["filler"] = 1
@@ -585,8 +571,8 @@ class Session:
         if not tts:
             return
         await tts.finish()
-        if e := tts.error or tts.notice:
-            await self._tts_failed(e, silent=bool(tts.error))
+        if tts.error:
+            await self._tts_failed(tts.error)
         if tts.got_audio:
             await self.send("audio_end", stream=stream)
             try:
@@ -597,11 +583,9 @@ class Session:
         if self.tts is tts:
             self.tts = None
 
-    async def _tts_failed(self, e: ServiceError, silent: bool = True) -> None:
-        if e.status in (401, 402, 403):
-            self.core.disable_tts(60)
-        if not self._tts_notice or e.status == 402:
-            await self.send("error", message=f"{e.message} " + ("سأكمل الرد نصًا." if silent else "أستخدم الصوت الاحتياطي الآن."))
+    async def _tts_failed(self, e: ServiceError) -> None:
+        if not self._tts_notice:
+            await self.send("error", message=f"{e.message} الرد مكتوب أمامك.")
             self._tts_notice = True
 
     def _report_timing(self) -> None:
@@ -615,7 +599,7 @@ class Session:
                 "total_ms": ms("ended", "audio")}
         if "filler" in t:
             data["filler"] = True
-        data["voice"] = t.get("voice") or (self.tts.source if self.tts else "cache")
+        data["voice"] = self.tts.source if self.tts else "cache"
         log.info("الزمن: %s", " | ".join(f"{k}={v}" for k, v in data.items()))
         self._spawn(self.send("metrics", **data))
 
@@ -687,7 +671,7 @@ class Session:
 
     async def _run_quick(self, text: str, steps: list[quick.Quick]) -> None:
         """أمر معروف: ننفذه مباشرة، ولا نقول إنه تم إلا إن أكدت الأداة ذلك."""
-        ctx, replies, fixed = self._tool_context(), [], len(steps) == 1
+        ctx, replies = self._tool_context(), []
         for q in steps:
             await self.send("tool_call", id="quick", name=q.tool)
             r = await self.core.registry.execute(q.tool, json.dumps(q.args), ctx)
@@ -697,13 +681,12 @@ class Session:
                 await self._show_list(r["result"])
                 reply = q.reply(r["result"]) if q.reply else self.core.registry.tools[q.tool].say(q.args, r["result"], self.language == "ar")
                 replies.append(reply or "تم.")
-                fixed = fixed and q.fixed and "؟" not in replies[-1]
             else:
                 replies.append(await self._in_english(r["error"]) if self.language == "en" else r["error"])
                 break
         reply = " ".join(replies)
         self.core.conversation.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
-        await self._speak_line(reply, fixed)
+        await self._speak_line(reply)
 
     def _tool_context(self) -> ToolContext:
         c = self.core
@@ -755,33 +738,13 @@ class Session:
         if items and isinstance(items, list) and isinstance(items[0], dict) and "number" in items[0]:
             await self.send("list", items=items)
 
-    async def _speak_line(self, text: str, fixed: bool = False) -> None:
-        """جملة واحدة جاهزة. الثابتة منها تُشغَّل من الذاكرة المحفوظة فورًا، أو تُحفظ للمرة القادمة."""
+    async def _speak_line(self, text: str) -> None:
         await self.send("response_delta", text=text)
-        cached = self.core.phrases.get(text) if fixed and self.voice_on else None
-        if cached and self.core.can_speak:
-            self._open_tts()
-            self.timing["voice"] = "cache"
-            self.spoken, self.spoken_at = text, time.monotonic()
-            self.timing.setdefault("sentence", time.perf_counter())
-            await self.emit(cached)
-            self.tts.got_audio = True
-        else:
-            self._say(text)
+        splitter = SentenceSplitter()
+        for sentence in splitter.feed(text) + splitter.flush():
+            self._say(sentence)
         await self.send("response_end")
-        tts, kept = self.tts, []
-        if tts and fixed and not cached and tts.source == "fish":
-            forward = tts.on_audio
-
-            async def tee(pcm: bytes) -> None:
-                kept.append(pcm)
-                await forward(pcm)
-            tts.on_audio = tee
         await self._drain_speech()
-        if kept and tts.source == "fish":
-            self.core.phrases.put(text, b"".join(kept))
-        elif fixed and not cached:
-            self.core.phrases.want(text)  # يُحفظ بصوت جارفيس في الخلفية للمرة القادمة
         await self._after_reply()
 
     async def _pick(self, number: int) -> None:

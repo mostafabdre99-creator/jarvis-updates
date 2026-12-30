@@ -1,5 +1,5 @@
 // برنامج سطح المكتب: يشغّل خادم المساعد في الخلفية ويعرض واجهته في نافذة مستقلة.
-const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeTheme, net: web, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeTheme, net: web, screen, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -25,7 +25,7 @@ function revertTrial() {
   return true;
 }
 
-let win, float, settings, tray, server, port, quitting = false, crashes = 0;
+let win, settings, tray, server, port, quitting = false, updating = false, crashes = 0;
 const origin = () => `http://127.0.0.1:${port}`;
 
 const freePort = () => new Promise((ok, fail) => {
@@ -70,7 +70,7 @@ async function serverReady() {
 
 function harden(w) { // لا تنقّل خارج واجهتنا ولا نوافذ جديدة
   w.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(console\.groq\.com|fish\.audio|aistudio\.google\.com|build\.nvidia\.com|myaccount\.google\.com|calendar\.google\.com|t\.me)\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\/(console\.groq\.com|aistudio\.google\.com|build\.nvidia\.com|myaccount\.google\.com|calendar\.google\.com|t\.me)\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   w.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -84,6 +84,7 @@ async function loadMain() {
   }
   const listen = env.read(ENV_FILE).AUTO_LISTEN === '1' ? '&listen=1' : '';
   await win?.loadURL(`${origin()}/?app=1${listen}`);
+  if (!pill) createPill(); else { pillReady = false; pill.loadURL(`${origin()}/pill.html`).catch(() => {}); }
   return true;
 }
 
@@ -93,56 +94,71 @@ function createWindow() {
   win = new BrowserWindow({
     width, height: Math.round((width * 1536) / 2752), useContentSize: true, minWidth: 640, minHeight: 400,
     title: 'Jarvis', icon: ICON, backgroundColor: '#0b0f18', autoHideMenuBar: true, show: false,
-    webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false },
+    webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, preload: path.join(__dirname, 'main-preload.js') },
   });
   harden(win);
   win.once('ready-to-show', () => win?.show());
   win.loadURL('about:blank'); // نافذة داكنة فورًا، ثم الواجهة عند جاهزية المحرك
   win.webContents.on('context-menu', (_e, p) => { if (!p.isEditable) menu().popup({ window: win }); });
-  win.on('closed', () => { win = null; app.quit(); });
-  win.on('page-title-updated', (e, title) => { // الواجهة تضع حالتها في العنوان
+  // زر الإغلاق يصغّر: جارفيس يبقى سامعًا. الخروج الكامل من القائمة أو أيقونته بجانب الساعة
+  win.on('close', (e) => {
+    if (quitting || updating) return;
     e.preventDefault();
-    const s = /^J\.A\.R\.V\.I\.S\. (idle|listening|thinking|speaking|error)$/.exec(title)?.[1];
-    if (s) float?.webContents.executeJavaScript(`window.setState?.('${s}')`).catch(() => {});
+    win.minimize();
+    explainClose();
   });
-  win.on('minimize', showFloat);
-  win.on('restore', hideFloat); win.on('show', hideFloat); win.on('focus', hideFloat);
+  for (const ev of ['query-session-end', 'session-end']) win.on(ev, () => { quitting = true; }); // لا نعطل إيقاف Windows
+  win.on('closed', () => { win = null; app.quit(); });
+  win.on('page-title-updated', (e) => e.preventDefault());
+  for (const ev of ['restore', 'show', 'focus']) win.on(ev, () => { if (!win.isMinimized()) hud({ type: 'close' }); });
 }
 
-// ---------- الأيقونة العائمة: تظهر فقط حين تُصغَّر النافذة ----------
-const PLACE_FILE = path.join(HOME, 'float.json');
-function floatPlace(size) {
-  let at;
-  try { at = JSON.parse(fs.readFileSync(PLACE_FILE, 'utf8')); } catch { /* أول مرة */ }
-  const area = (at ? screen.getDisplayNearestPoint(at) : screen.getPrimaryDisplay()).workArea;
-  at ||= { x: area.x + area.width - size - 24, y: area.y + area.height - size - 24 };
-  return { x: Math.min(Math.max(at.x, area.x), area.x + area.width - size), y: Math.min(Math.max(at.y, area.y), area.y + area.height - size) };
+const TOLD_FILE = path.join(HOME, 'told-close.txt');
+function explainClose() { // مرة واحدة فقط
+  if (fs.existsSync(TOLD_FILE)) return;
+  fs.writeFile(TOLD_FILE, '1', () => {});
+  if (Notification.isSupported()) new Notification({ title: 'جارفيس ما زال يسمعك', body: 'لإغلاقه تمامًا: انقر بالزر الأيمن على أيقونته بجانب الساعة، ثم خروج.', icon: ICON }).show();
 }
 
-function showFloat() {
-  if (float || quitting || env.read(ENV_FILE).FLOATING !== '1') return;
-  const size = 84;
-  float = new BrowserWindow({
-    width: size, height: size, ...floatPlace(size), frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false, show: false, title: 'Jarvis',
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+// ---------- الحبّاية أعلى الشاشة: تظهر حين تناديه والنافذة مصغّرة ----------
+let pill, pillReady = false, asked = false;
+const HUD = { width: 640, height: 200 };
+const hud = (data) => { if (pillReady && pill && !pill.isDestroyed()) pill.webContents.send('hud', data); };
+
+function createPill() {
+  pill = new BrowserWindow({
+    ...HUD, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, movable: false,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false, show: false, title: 'Jarvis HUD',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'pill-preload.js') },
   });
-  const mine = float;
-  mine.setAlwaysOnTop(true, 'floating');
-  harden(mine);
-  mine.webContents.on('did-navigate-in-page', (_e, url) => {
-    if (url.includes('#activate')) win?.webContents.executeJavaScript('window.jarvisActivate?.()', true).catch(() => {});
-  });
-  mine.webContents.on('context-menu', () => Menu.buildFromTemplate([
-    { label: 'افتح جارفيس', click: () => { win?.restore(); win?.focus(); } },
-    { label: 'أخفِ الأيقونة', click: hideFloat },
-    { label: 'خروج', click: () => app.quit() }]).popup({ window: mine }));
-  mine.on('moved', () => { const [x, y] = mine.getPosition(); fs.writeFile(PLACE_FILE, JSON.stringify({ x, y }), () => {}); });
-  mine.on('closed', () => { if (float === mine) float = null; });
-  mine.loadURL(`${origin()}/float.html`).then(() => { if (!mine.isDestroyed()) mine.showInactive(); }).catch(() => hideFloat());
+  pill.setAlwaysOnTop(true, 'screen-saver');
+  pill.setIgnoreMouseEvents(true);          // النقر يمر إلى ما تحتها
+  pill.setContentProtection(true);          // لا تظهر في لقطة الشاشة التي ينظر إليها
+  harden(pill);
+  pill.on('page-title-updated', (e) => e.preventDefault());
+  pill.on('closed', () => { pill = null; pillReady = false; });
+  pill.loadURL(`${origin()}/pill.html`).catch(() => {});
 }
 
-function hideFloat() { const f = float; float = null; if (f && !f.isDestroyed()) f.destroy(); }
+ipcMain.on('hud:ready', (e) => { if (pill && e.sender === pill.webContents) pillReady = true; });
+ipcMain.on('hud:gone', (e) => { if (pill && e.sender === pill.webContents) pill.hide(); });
+ipcMain.on('hud:answer', (e, yes) => {
+  if (!pill || e.sender !== pill.webContents || !asked) return;
+  win?.webContents.executeJavaScript(`window.jarvisAnswer?.(${yes === true})`, true).catch(() => {});
+});
+let muted = false;
+ipcMain.on('hud:data', (e, m) => {
+  if (!win || e.sender !== win.webContents || !m || typeof m !== 'object') return;
+  if (m.type === 'state') muted = m.quiet === true || env.read(ENV_FILE).PILL !== '1';
+  if (m.type === 'ask' || m.type === 'answered') { asked = m.type === 'ask'; pill?.setIgnoreMouseEvents(!asked); }
+  if (!pillReady || !win.isMinimized() || (muted && m.type !== 'ask')) return;
+  if (!pill.isVisible() && ((m.type === 'state' && m.state !== 'idle') || m.type === 'ask')) {
+    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    pill.setBounds({ x: Math.round(a.x + (a.width - HUD.width) / 2), y: a.y, ...HUD });
+    pill.showInactive();
+  }
+  if (pill.isVisible()) hud(m);
+});
 
 function openSettings() {
   if (settings) { settings.focus(); return; }
@@ -165,7 +181,6 @@ function activate() {
 }
 
 // ---------- التحديث ----------
-let updating = false;
 const tell = (data) => settings?.webContents.send('update:status', data);
 
 async function installUpdate(found) {
@@ -297,7 +312,7 @@ ipcMain.handle('update:run', async (e) => {
     if (await loadMain()) { confirmed = true; updater.confirm(); } // وصلت الواجهة والمحرك: النسخة سليمة
     const notified = updateResult();
     const v = env.publicView(ENV_FILE);
-    if (!v.GROQ_API_KEY || !v.FISH_API_KEY || !v.FISH_VOICE_MODEL_ID) openSettings();
+    if (!v.GEMINI_API_KEY && !v.GROQ_API_KEY) openSettings();
     else if (!notified) offerUpdate();
   });
 }

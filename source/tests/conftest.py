@@ -10,7 +10,7 @@ import websockets
 
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
-from backend import backup_voice
+from backend import local_voice, voice
 from backend import session as session_module
 from backend.app import Core, create_app
 from backend.config import Settings
@@ -19,7 +19,7 @@ from backend.vad import FRAME_BYTES
 from tests.mock_services import Mock, tone
 
 SPEECH, SILENCE = b"\x00\x20" * (FRAME_BYTES // 2), b"\x00\x00" * (FRAME_BYTES // 2)
-SECRET_GROQ, SECRET_FISH = "gsk_secret_value_123", "fish_secret_value_456"
+SECRET_GROQ, SECRET_GEMINI = "gsk_secret_value_123", "gemini_secret_value_456"
 
 
 def free_port() -> int:
@@ -99,21 +99,28 @@ async def make(mock, tmp_path, monkeypatch):
     monkeypatch.setattr(Core, "index_loop", nothing)
     monkeypatch.setattr(Core, "warm_voice", nothing)
 
-    async def backup(text):
-        mock.backup.append(text)
-        await asyncio.sleep(0.05)
-        if mock.backup_down:
-            raise ServiceError("الصوت الاحتياطي", "تعذر")
-        yield tone(0.3)
-    monkeypatch.setattr(backup_voice, "speak", backup)
+    async def edge(text):
+        mock.spoken.append(text)
+        await asyncio.sleep(mock.voice_delay)
+        if mock.edge_down:
+            raise ServiceError("الصوت", "تعذر")
+        yield tone(mock.audio_seconds)
+
+    async def windows(text, language):
+        if not mock.windows_voice:
+            raise ServiceError("الصوت", "لا يوجد")
+        mock.windows.append(text)
+        return tone(0.3)
+    monkeypatch.setattr(voice, "edge", edge)
+    monkeypatch.setattr(local_voice, "synth", windows)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))
 
     async def start(**over):
         port = free_port()
-        cfg = dict(groq_api_key=SECRET_GROQ, fish_api_key=SECRET_FISH, fish_voice_id="voice-id",
-                   groq_base_url=f"http://127.0.0.1:{mport}/openai/v1", fish_base_url=f"http://127.0.0.1:{mport}",
+        cfg = dict(groq_api_key=SECRET_GROQ,
+                   groq_base_url=f"http://127.0.0.1:{mport}/openai/v1", gemini_base_url=f"http://127.0.0.1:{mport}/gemini/v1",
                    db_path=tmp_path / "test.db", port=port)
         app = create_app(Settings(**{**cfg, **over}))
         app.state.core.wake_model = FakeWake(mock)

@@ -222,6 +222,16 @@ def trust(db, target: str) -> None:
         db.run("INSERT OR REPLACE INTO meta VALUES(?,?)", f"trusted:{target.lower()}", stamp)
 
 
+def used(db, target: str) -> int:
+    row = db.one("SELECT value FROM meta WHERE key=?", f"used:{target.lower()}") if db else None
+    return int(row["value"]) if row else 0
+
+
+def note_use(db, target: str) -> None:
+    if db:
+        db.run("INSERT OR REPLACE INTO meta VALUES(?,?)", f"used:{target.lower()}", str(used(db, target) + 1))
+
+
 def launch(target: str) -> None:
     if sys.platform == "win32":
         if target.startswith("shell:AppsFolder\\"):

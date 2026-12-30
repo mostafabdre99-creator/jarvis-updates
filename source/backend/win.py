@@ -41,7 +41,7 @@ def title(hwnd: int) -> str:
     return buf.value
 
 
-def exe_of(hwnd: int) -> str:
+def path_of(hwnd: int) -> str:
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     h = kernel32.OpenProcess(0x1000, False, pid.value)
@@ -49,10 +49,32 @@ def exe_of(hwnd: int) -> str:
         return ""
     try:
         buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-        ok = kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
-        return buf.value.rsplit("\\", 1)[-1].rsplit(".", 1)[0].lower() if ok else ""
+        return buf.value if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
     finally:
         kernel32.CloseHandle(h)
+
+
+def exe_of(hwnd: int) -> str:
+    return path_of(hwnd).rsplit("\\", 1)[-1].rsplit(".", 1)[0].lower()
+
+
+class _Monitor(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("all", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+
+def fills_screen(hwnd: int) -> bool:
+    """نافذة بلا إطار تغطي الشاشة كلها بما فيها شريط المهام."""
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    m = _Monitor(ctypes.sizeof(_Monitor))
+    if not user32.GetMonitorInfoW(wintypes.HANDLE(user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)), ctypes.byref(m)):
+        return False
+    l, t, r, b = rect(hwnd)
+    return l <= m.all.left and t <= m.all.top and r >= m.all.right and b >= m.all.bottom
+
+
+def exclusive_fullscreen() -> bool:
+    state = ctypes.c_int()
+    return ctypes.WinDLL("shell32").SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 3
 
 
 def windows() -> list[Window]:
@@ -60,7 +82,7 @@ def windows() -> list[Window]:
     out: list[Window] = []
 
     def each(hwnd, _):
-        if user32.IsWindowVisible(hwnd) and (t := title(hwnd)):
+        if user32.IsWindowVisible(hwnd) and (t := title(hwnd)) and t != "Jarvis HUD":
             out.append(Window(hwnd, t, exe_of(hwnd), bool(user32.IsIconic(hwnd))))
         return True
     user32.EnumWindows(_PROC(each), 0)

@@ -25,7 +25,7 @@ with zipfile.ZipFile(electron) as z:
 
 res = out / "resources"
 (res / "app").mkdir(parents=True)
-for f in ("boot.js", "updater.js", "main.js", "env.js", "preload.js", "settings.html", "settings.js", "package.json", "icon.png", "icon-tray.png"):
+for f in ("boot.js", "updater.js", "main.js", "env.js", "preload.js", "main-preload.js", "pill-preload.js", "settings.html", "settings.js", "package.json", "icon.png", "icon-tray.png"):
     shutil.copy(ROOT / "desktop" / f, res / "app")
 skip = shutil.ignore_patterns("__pycache__", "*.pyc")
 for d in ("backend", "tools", "prompts", "frontend", "config", "models"):

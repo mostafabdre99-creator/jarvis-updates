@@ -28,7 +28,6 @@ class Quick:
     tool: str
     args: dict
     reply: Callable[[dict], str] | None = None   # None = جملة الأداة نفسها
-    fixed: bool = True                           # رد ثابت يصلح للحفظ وتشغيله فورًا
 
 
 def spoken_time(now: datetime) -> str:
@@ -76,6 +75,22 @@ def _web_search(query: str, place: str) -> Quick:
 _JOIN = re.compile(r"\s*(?:،|,)?\s+(?:ثم|وبعدين|وبعدها|و(?=(?:افتح|شغل|وطي|علي|اخفض|ارفع|زود|اكتم|كتم|دور|ابحث|قفل|خلي|هات|وقف)))\s*")
 
 
+_LEAD = re.compile(r"^(?:(?:طيب|طب|يلا|بقولك|بقولك ايه|معلش|من فضلك|لو سمحت|ممكن|تقدر|عايزك|عاوزك|عايز|عاوز|عايزه|انا عايز|انا عايزك|ياريت|can you|could you|please|i want you to)\s+)+")
+_VERBS = {"تفتح": "افتح", "تفتحلي": "افتح", "افتحلي": "افتح", "افتحها": None, "تشغل": "شغل", "تشغلي": "شغل", "تشغللي": "شغل", "شغللي": "شغل", "تقفل": "اقفل", "تقفلي": "اقفل", "اقفلي": "اقفل",
+          "تدور": "دور", "تدورلي": "دور", "تبحث": "ابحث", "تبحثلي": "ابحث", "توطي": "وطي", "تعلي": "علي", "توقف": "وقف", "تكتم": "اكتم", "تكمل": "كمل"}
+
+
+def _direct(plain: str) -> str:
+    """يحذف كلام المجاملة من أول الأمر، ويرد الفعل إلى صيغة الأمر. إن لم يبق فعل نعرفه أعاد الجملة كما هي."""
+    rest = _LEAD.sub("", plain)
+    verb, _, tail = rest.partition(" ")
+    if verb == "افتحلي" or (rest != plain and _VERBS.get(verb)):
+        return f"{_VERBS[verb]} {tail}".strip()
+    if rest != plain and re.match(rf"(?:{_OPEN}|{_SEARCH}|اقفل|قفل|اغلق|وطي|علي|اكتم|وقف|close|mute|turn|set)(?= |$)", rest):
+        return rest
+    return plain
+
+
 _NEW_TAB = re.compile(r" (?:في|ب|علي|in)? ?(?:a )?(?:(?:صفحه|تبويب|تاب|نافذه) (?:جديده|جديد|تانيه|تاني)|new (?:tab|page))(?= |$)")
 _HERE = re.compile(r" (?:هنا|في نفس (?:الصفحه|المكان|التبويب|الموقع)|في (?:الصفحه|الموقع) (?:دي|ده|دا)|here|on this (?:page|site))(?= |$)")
 
@@ -87,6 +102,8 @@ def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here
     here: الموقع المفتوح أمام المستخدم الآن. "ابحث عن كذا" دون مكان تعني البحث فيه.
     """
     plain = normalize(text)
+    if (direct := _direct(plain)) != plain:   # "ممكن تفتحلي يوتيوب" هي "افتح يوتيوب"
+        return match_all(direct, find_app, here, is_open)
     if _NEW_TAB.search(plain):
         out = match_all(_NEW_TAB.sub("", plain), find_app)
         for q in out or []:
@@ -103,7 +120,7 @@ def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here
     if m := re.fullmatch(rf"(?:اقفل|قفل|اقفلي|اقفل لي|اغلق|سكر|close|exit|quit) (?:(?:ال)?(?:برنامج|لعبه|موقع|تطبيق|صفحه) )?(.+?){_TAIL}", plain):
         page = m[1] in ("الصفحه", "التبويب", "التاب", "الصفحه دي", "التاب ده", "tab", "the tab", "this tab", "the page", "this page")
         if page or is_open(m[1]):
-            return [Quick("close_app", {"name": "tab" if page else m[1]}, None, False)]
+            return [Quick("close_app", {"name": "tab" if page else m[1]})]
     parts = [p for p in _JOIN.split(normalize(text)) if p.strip()]
     if not 2 <= len(parts) <= 4:
         return None
@@ -130,11 +147,11 @@ def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick
     full = lambda pattern: re.fullmatch(f"(?:{pattern}){_TAIL}", t)
 
     if full(r"(?:هي )?(?:الساعه (?:كام|كم)|(?:كم|كام) الساعه|what time is it|whats the time|the time|time)"):
-        return Quick("get_time", {}, _time(ar), False)
+        return Quick("get_time", {}, _time(ar))
     if full(r"(?:ما |ايه |كم )?(?:هو )?(?:التاريخ|تاريخ (?:اليوم|النهارده))(?: كام| ايه)?|النهارده (?:كام|ايه)|whats the date(?: today)?|what day is it|whats todays date"):
-        return Quick("get_time", {}, _date(ar), False)
+        return Quick("get_time", {}, _date(ar))
     if full(r"(?:البطاريه (?:كام|كم)|(?:كم|كام) (?:نسبه )?(?:البطاريه|الشحن)|الشحن كام|(?:whats the )?battery(?: level)?)"):
-        return Quick("system_status", {}, _battery(ar), False)
+        return Quick("system_status", {}, _battery(ar))
 
     if m := re.fullmatch(rf"(?:خلي|خل|اضبط|ظبط|حط|اجعل|ارفع|اخفض|وطي|علي|set)(?: مستوي)? (?:{_VOL}|(?:the )?volume)(?: (?:علي|الي|ل|to|at))? ?(\d{{1,3}})(?: (?:في الميه|بالميه|بالمئه|بالمايه|percent))?{_TAIL}", t):
         level = int(m[1])
@@ -143,13 +160,13 @@ def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick
     light = r"(?:ال)?(?:سطوع|اضاءه|اضائه|نور)(?: (?:ال)?شاشه)?|(?:the )?(?:screen )?brightness"
     if m := re.fullmatch(rf"(?:خلي|خل|اضبط|ظبط|حط|اجعل|ارفع|اخفض|وطي|علي|زود|قلل|set) (?:{light})(?: (?:علي|الي|ل|to|at))? ?(\d{{1,3}})(?: (?:في الميه|بالميه|بالمئه|percent))?{_TAIL}", t):
         if int(m[1]) <= 100:
-            return Quick("set_brightness", {"action": "set", "value": int(m[1])}, None, False)
+            return Quick("set_brightness", {"action": "set", "value": int(m[1])}, None)
     if m := re.fullmatch(rf"(?:(علي|عل|ارفع|زود|زد)|(وطي|اخفض|خفض|قلل|نزل)) (?:{light}){_TAIL}|(?:brightness (?:(up)|(down)))", t):
-        return Quick("set_brightness", {"action": "up" if m[1] or m[3] else "down"}, None, False)
+        return Quick("set_brightness", {"action": "up" if m[1] or m[3] else "down"}, None)
     if m := full(r"(?:(?:ايه|ما|وش) (?:اللي |الذي |هو )?(?:علي|في) (?:ال)?(?:شاشه|شاشتي)|(?:بص|شوف|انظر) (?:علي|الي) (?:ال)?(?:شاشه|شاشتي)|whats on (?:my|the) screen|look at (?:my|the) screen)"):
-        return Quick("look_at_screen", {"question": text}, None, False)
+        return Quick("look_at_screen", {"question": text}, None)
     if m := full(r"(?:(?P<on>افتح|شغل|open|turn on|start)|(?P<off>اقفل|قفل|اغلق|اطفي|طفي|close|turn off|stop)) (?:ال)?(?:كاميرا|كاميره|the camera|camera)"):
-        return Quick("camera", {"on": bool(m["on"])}, None, False)
+        return Quick("camera", {"on": bool(m["on"])}, None)
     simple = [
         (rf"(?:علي|عل|ارفع|زود|زد|اعلي) (?:درجه |مستوي )?(?:{_VOL}|شويه|كمان|كمان شويه|اكتر)|{_VOL} (?:واطي|منخفض)|(?:خلي )?{_VOL} اعلي|(?:volume up|louder|turn (?:it|the volume) up|raise the volume)", "volume_up", "رفعت الصوت.", "Volume up."),
         (rf"(?:وطي|اخفض|خفض|قلل|نزل|اوطي) (?:درجه |مستوي )?(?:{_VOL}|شويه|كمان|كمان شويه|اكتر)|{_VOL} (?:عالي|مرتفع)(?: (?:اوي|جدا))?|(?:خلي )?{_VOL} اوطي|(?:volume down|quieter|turn (?:it|the volume) down|lower the volume)", "volume_down", "خفضت الصوت.", "Volume down."),
@@ -175,7 +192,7 @@ def match(text: str, find_app: Callable[[str], bool] = lambda n: False) -> Quick
         return _web_search(m["q"], m["p"])
     if m := re.fullmatch(rf"{_SEARCH}(?: (?:علي|عن|for))? (?:(ملف|فولدر|مجلد|صوره|فيديو|اغنيه) )?(.+?) (?:علي|في|on|in) (?:الجهاز|جهازي|الكمبيوتر|ملفاتي|الهارد|my (?:pc|computer|files)){_TAIL}", t):
         kind = {"ملف": None, None: None, "فولدر": "folder", "مجلد": "folder", "صوره": "image", "فيديو": "video", "اغنيه": "audio"}[m[1]]
-        return Quick("find_files", {"query": m[2], **({"kind": kind} if kind else {})}, None, False)
+        return Quick("find_files", {"query": m[2], **({"kind": kind} if kind else {})}, None)
 
     if m := re.fullmatch(rf"{_OPEN}(?: (?P<k>موقع|برنامج|تطبيق|لعبه|صفحه))? (?P<n>.+?)(?: (?:علي|في|من|on|in|with) (?P<b>{'|'.join(map(re.escape, web.BROWSER_NAMES))}))?{_TAIL}", t):
         name, kind = m["n"], m["k"]

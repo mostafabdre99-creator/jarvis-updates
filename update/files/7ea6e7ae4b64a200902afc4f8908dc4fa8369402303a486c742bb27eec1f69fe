@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Jarvis HUD</title>
+<style>
+  :root { --ink: 255 58 78; --lit: 0; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: transparent; user-select: none; cursor: default;
+    font-family: "Segoe UI", "SF Pro Text", "Noto Sans Arabic", Tahoma, sans-serif; color: #f4eef0; }
+  /* الموضع والحجم والانحناء يحركها نابض في pill.js، لا انتقالات CSS */
+  #pill { position: absolute; left: 50%; top: 0; overflow: hidden; background: #060608; isolation: isolate; opacity: 0; will-change: transform, width, height;
+    box-shadow: 0 10px 34px rgb(0 0 0 / .5), 0 0 calc(10px + 34px * var(--lit)) rgb(var(--ink) / calc(.12 + .42 * var(--lit))); }
+  /* حافة مضيئة: خط رفيع ثابت، وشعاع يدور فوقه أثناء التفكير */
+  #edge { position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; z-index: 3; pointer-events: none;
+    background: conic-gradient(from var(--turn, 0deg), rgb(var(--ink) / .22) 0 58%, rgb(var(--ink)) 78%, #ffd9de 86%, rgb(var(--ink)) 92%, rgb(var(--ink) / .22));
+    -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  #wash { position: absolute; inset: 0; z-index: -1; opacity: calc(.35 + .65 * var(--lit)); background: radial-gradient(120px 90px at calc(100% - 34px) 50%, rgb(var(--ink) / .3), transparent 75%); }
+  #orb { position: absolute; right: 5px; top: 50%; width: 50px; height: 50px; transform: translateY(-50%); }
+  #wave { position: absolute; left: 16px; top: 50%; width: 58px; height: 34px; transform: translateY(-50%); }
+  #words { position: absolute; right: 64px; left: 84px; top: 50%; transform: translateY(-50%); display: grid; }
+  #words p { grid-area: 1 / 1; align-self: center; font-size: 15.5px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; text-wrap: pretty;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; transition: opacity .22s, filter .28s, transform .32s cubic-bezier(.2,.9,.3,1.2); }
+  #words p.user { color: #c9bec2; font-weight: 400; }
+  #words p.in { opacity: 0; filter: blur(7px); transform: translateY(9px); }
+  #words p.out { opacity: 0; filter: blur(7px); transform: translateY(-9px); }
+  #ask { position: absolute; left: 14px; bottom: 13px; right: 64px; display: flex; gap: 8px; opacity: 0; visibility: hidden; }
+  body.asking #ask { opacity: 1; visibility: visible; transition: opacity .25s .08s; }
+  body.asking #wave { opacity: 0; }
+  body.asking #words { left: 18px; top: 14px; transform: none; }
+  #ask button { flex: 1; height: 34px; border-radius: 17px; border: 0; font-size: 14px; font-weight: 600; font-family: inherit; color: #f4eef0; background: #24242b; cursor: pointer; }
+  #ask #yes { background: rgb(var(--ink) / .9); color: #1a0004; }
+  #ask button:hover { filter: brightness(1.15); }
+  body.error { --ink: 255 170 60; }
+</style>
+</head>
+<body>
+<div id="pill" role="status" aria-live="polite">
+  <div id="wash"></div>
+  <canvas id="orb" width="150" height="150" aria-hidden="true"></canvas>
+  <div id="words"></div>
+  <canvas id="wave" width="174" height="102" aria-hidden="true"></canvas>
+  <div id="ask"><button id="yes" type="button">أوافق</button><button id="no" type="button">إلغاء</button></div>
+  <div id="edge"></div>
+</div>
+<script type="module" src="js/pill.js"></script>
+</body>
+</html>

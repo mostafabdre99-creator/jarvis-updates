@@ -176,8 +176,7 @@ async def phone(make, monkeypatch):
 
     async def fetch(text):
         return b"mp3:" + text.encode()
-    monkeypatch.setattr(tg.backup_voice, "fetch", fetch)
-    connect.core.fish.mp3 = fetch
+    monkeypatch.setattr(tg.voice, "fetch", fetch)
     yield bot, connect
     connect.core.settings.telegram_token = connect.core.telegram.token = ""
     server.should_exit = True

@@ -85,8 +85,8 @@ def test_logs_hide_keys():
 
 
 def test_config_issues():
-    keys = {i["key"] for i in static_issues(Settings(fish_tts_model="s9", timezone="Mars/Base"))}
-    assert keys == {"GROQ_API_KEY", "FISH_API_KEY", "FISH_VOICE_MODEL_ID", "FISH_TTS_MODEL", "USER_TIMEZONE"}
+    keys = {i["key"] for i in static_issues(Settings(timezone="Mars/Base"))}
+    assert keys == {"GEMINI_API_KEY", "USER_TIMEZONE"}
 
 
 async def test_retry_is_bounded():
@@ -345,6 +345,7 @@ async def test_web_search_and_brief(reg, ctx):
             return httpx.Response(200, content="<rss><channel><title>x</title><item><title>خبر أول</title></item><item><title>خبر ثان</title></item></channel></rss>".encode())
         return httpx.Response(500)
     ctx.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ctx.settings.groq_api_key = "g"
     r = await call(reg, ctx, "web_search", query="من فاز؟")
     assert r["result"]["answer"] == "فاز الأهلي، حسب موقع كذا." and seen[0]["tools"] == [{"type": "browser_search"}]
     await call(reg, ctx, "todos", action="add", text="راجع العقد")

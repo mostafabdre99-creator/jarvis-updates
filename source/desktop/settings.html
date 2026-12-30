@@ -39,21 +39,17 @@
 <h1>المفاتيح والإعدادات</h1>
 <form id="form">
   <details id="keys"><summary>المفاتيح <span id="kstate"></span></summary>
-  <div class="row">
-  <div class="f"><div class="top"><label for="GROQ_API_KEY">مفتاح Groq</label><a href="https://console.groq.com/keys" target="_blank">احصل على المفتاح</a></div>
-    <input id="GROQ_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
-  <div class="f"><div class="top"><label for="FISH_API_KEY">مفتاح Fish Audio</label><a href="https://fish.audio/" target="_blank">افتح Fish Audio</a></div>
-    <input id="FISH_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
-  </div>
-  </details>
-  <details><summary>عقول احتياطية <span>(اختياري)</span></summary>
-  <p class="hint">يكمل عليها وحده إن بلغ Groq حده أو توقف. Google قد تستخدم ما يصلها من المفتاح المجاني لتحسين خدماتها.</p>
+  <p class="hint">Gemini للسمع والتفكير، وGroq للبحث في النت واحتياطي. كلاهما مجاني. Google قد تستخدم ما يصلها من المفتاح المجاني لتحسين خدماتها.</p>
   <div class="row">
   <div class="f"><div class="top"><label for="GEMINI_API_KEY">مفتاح Gemini</label><a href="https://aistudio.google.com/apikey" target="_blank">احصل على المفتاح</a></div>
     <input id="GEMINI_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
-  <div class="f"><div class="top"><label for="NVIDIA_API_KEY">مفتاح NVIDIA</label><a href="https://build.nvidia.com/" target="_blank">احصل على المفتاح</a></div>
-    <input id="NVIDIA_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="GROQ_API_KEY">مفتاح Groq</label><a href="https://console.groq.com/keys" target="_blank">احصل على المفتاح</a></div>
+    <input id="GROQ_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
   </div>
+  </details>
+  <details><summary>خدمات أخرى <span>(اختياري)</span></summary>
+  <div class="f"><div class="top"><label for="NVIDIA_API_KEY">مفتاح NVIDIA: يخفف عن Gemini، خاصة في Pilot</label><a href="https://build.nvidia.com/settings/api-keys" target="_blank">احصل على المفتاح</a></div>
+    <input id="NVIDIA_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
   <div class="row three">
   <div class="f"><div class="top"><label for="CUSTOM_BASE_URL">خدمة أخرى: الرابط</label></div><input id="CUSTOM_BASE_URL" class="ltr" placeholder="https://…/v1" autocomplete="off" spellcheck="false"></div>
   <div class="f"><div class="top"><label for="CUSTOM_MODEL">النموذج</label></div><input id="CUSTOM_MODEL" class="ltr" autocomplete="off" spellcheck="false"></div>
@@ -61,7 +57,7 @@
   </div>
   </details>
   <details><summary>ربط حساباتك <span>(اختياري)</span></summary>
-  <p class="hint">تبقى الروابط والمفاتيح على جهازك. وما تسأل عنه من بريدك أو مواعيدك يصل إلى عقل جارفيس (Groq أو البديل) كي يجيبك. لا يرسل بريدًا أبدًا، بل يجهز مسودات. لحذف خانة محفوظة اكتب فيها علامة -</p>
+  <p class="hint">تبقى الروابط والمفاتيح على جهازك. وما تسأل عنه من بريدك أو مواعيدك يصل إلى عقل جارفيس (Gemini أو البديل) كي يجيبك. لا يرسل بريدًا أبدًا، بل يجهز مسودات. لحذف خانة محفوظة اكتب فيها علامة -</p>
   <div class="f"><div class="top"><label for="GOOGLE_CALENDAR_ICS">Google Calendar: العنوان السري بصيغة iCal</label><a href="https://calendar.google.com/calendar/r/settings" target="_blank">افتح الإعدادات</a></div>
     <input id="GOOGLE_CALENDAR_ICS" type="password" class="ltr" autocomplete="off" spellcheck="false">
     <p class="hint">من الإعدادات اختر تقويمك، ثم انزل إلى Integrate calendar، وانسخ Secret address in iCal format.</p></div>
@@ -76,21 +72,17 @@
     <p class="hint">أرسل إلى BotFather الأمر ⁦/newbot⁩ وانسخ الرمز هنا. بعد الحفظ أرسل ⁦/start⁩ إلى بوتك، واكتب له الكود الظاهر على شاشة جارفيس. <button id="unphone" type="button" class="link">افصل الهاتف المربوط</button></p></div>
   </details>
   <div class="row">
-  <div class="f"><div class="top"><label for="FISH_VOICE_MODEL_ID">الصوت (ID أو رابط)</label></div>
-    <input id="FISH_VOICE_MODEL_ID" class="ltr" autocomplete="off" spellcheck="false"></div>
-  <div class="f"><div class="top"><label for="FISH_TTS_MODEL">محرك الصوت</label></div>
-    <select id="FISH_TTS_MODEL"><option value="s3-pro-free">s3-pro-free (مجاني)</option><option value="s2.1-pro-free">s2.1-pro-free (مجاني، بديل)</option><option value="s3-pro">s3-pro (مدفوع، أسرع)</option><option value="s2.1-pro">s2.1-pro (مدفوع، قديم)</option></select></div>
+    <div class="f"><div class="top"><label for="VOICE_GENDER">الصوت</label></div><select id="VOICE_GENDER"><option value="male">رجل</option><option value="female">امرأة</option></select></div>
+    <div class="f"><div class="top"><label for="VOICE_SPEED">سرعة الكلام</label></div><select id="VOICE_SPEED"><option value="calm">هادئة</option><option value="normal">عادية</option><option value="fast">سريعة</option></select></div>
   </div>
   <div class="row">
     <div class="f"><div class="top"><label for="USER_TITLE">يناديك بـ</label></div><input id="USER_TITLE" maxlength="40"></div>
     <div class="f"><div class="top"><label for="DEFAULT_CITY">مدينتك للطقس</label></div><input id="DEFAULT_CITY" maxlength="60"></div>
   </div>
-  <label class="check"><input id="BACKUP_VOICE" type="checkbox"><span>صوت احتياطي مجاني
-    <small>إن لم يبدأ صوت جارفيس خلال ثانية ونصف، يُقال الرد بصوت من Microsoft بدل أن يتأخر.</small></span></label>
-  <label class="check"><input id="FLOATING" type="checkbox"><span>أيقونة عائمة عند تصغير النافذة
-    <small>انقرها ليسمعك، واسحبها من حافتها لتغيير مكانها.</small></span></label>
+  <label class="check"><input id="PILL" type="checkbox"><span>الحبّاية أعلى الشاشة
+    <small>تظهر حين تناديه والنافذة مصغّرة، وتختفي بعد الرد. لا تظهر أثناء الألعاب.</small></span></label>
   <label class="check"><input id="AUTO_LISTEN" type="checkbox"><span>يسمعني دائمًا ما دام البرنامج مفتوحًا
-    <small>يتعرف على اسمه على جهازك. لا يُرسل إلى Groq إلا كلامك بعد أن تناديه.</small></span></label>
+    <small>يتعرف على اسمه على جهازك. لا يُرسل إلى الإنترنت إلا كلامك بعد أن تناديه.</small></span></label>
   <div class="row three">
     <div class="f"><div class="top"><label for="WAKE_SENSITIVITY">التقاط اسمه</label></div>
       <select id="WAKE_SENSITIVITY"><option value="normal">عادي</option><option value="high">حساس</option></select></div>
@@ -109,7 +101,7 @@
   <button id="forget" type="button" hidden>احذفها</button>
 </section>
 <section>
-  <div><strong>قياس السرعة</strong><p>يجرب كل عقل وكل صوت من جهازك، ويختار الأسرع.</p></div>
+  <div><strong>قياس السرعة</strong><p>يقيس السمع والتفكير والصوت من جهازك.</p></div>
   <button id="speed" type="button">قِس الآن</button>
 </section>
 <section>

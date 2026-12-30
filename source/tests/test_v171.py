@@ -118,3 +118,38 @@ async def test_no_guessing_when_hearing_is_nearly_used_up(make, mock):
         await c.wait("state", state="idle", since=n)
         assert mock.stt_calls == expected
     assert not connect.core.groq.spare_hearing
+
+
+@pytest.mark.parametrize("text,want", [("ممكن تفتحلي يوتيوب", "open_item"), ("عايزك تقفل الصفحة", "close_app"), ("لو سمحت وطي الصوت", "media_control"), ("can you open youtube", "open_item"),
+                                       ("ممكن أسألك سؤال", None), ("عايز أروح السينما", None)])
+def test_polite_commands_are_commands(text, want):
+    r = one(text)
+    assert (r and r[0]) == want
+
+
+def test_usual_game_is_opened_without_asking():
+    from backend.registry import ToolContext
+    from backend.config import Settings
+    db, a = DB(":memory:"), [apps.App("Need for Speed Heat", "h", "steam"), apps.App("Need for Speed Unbound", "u", "steam")]
+    ctx = ToolContext(Settings(), db, None, apps=type("F", (), {"find": lambda self, n: [(0.9, a[0]), (0.9, a[1])]})())
+    assert open_item.pick(ctx, "نيد فور سبيد")[0] is None
+    apps.note_use(db, "u")
+    assert open_item.pick(ctx, "نيد فور سبيد")[0] is a[1]
+
+
+@pytest.mark.parametrize("path,fills,game", [
+    (r"D:\SteamLibrary\steamapps\common\Planet Zoo 2\PlanetZoo2.exe", False, True), (r"C:\Program Files\Epic Games\GTAV\GTA5.exe", True, True),
+    (r"C:\Program Files\Epic Games\Launcher\Portal\EpicGamesLauncher.exe", False, False), (r"D:\Games\Old\old.exe", False, True), (r"C:\x\unknown.exe", True, True),
+    (r"C:\x\unknown.exe", False, False), (r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", True, False), (r"C:\Windows\explorer.exe", True, False),
+    (r"D:\SteamLibrary\steamapps\common\wallpaper_engine\wallpaper64.exe", True, False), ("", True, False)])
+def test_pill_hidden_over_games(path, fills, game):
+    from backend import games
+    assert games.is_game(path, fills, {r"d:\games\old"}) is game
+
+
+async def test_state_tells_when_a_game_is_running(make, mock, monkeypatch):
+    from backend import games
+    monkeypatch.setattr(games, "playing", lambda a=None: True)
+    c = await (await make())()
+    await c.send("text", text="مرحبا")
+    assert (await c.wait("state", state="speaking"))["quiet"] is True

@@ -1,0 +1,24 @@
+# من https://aistudio.google.com/apikey (السمع والتفكير)
+GEMINI_API_KEY=
+
+# انسخ هذا الملف باسم .env ثم ضع مفاتيحك فيه. لا تشارك .env مع أحد.
+
+# من https://console.groq.com/keys
+GROQ_API_KEY=
+GROQ_LLM_MODEL=openai/gpt-oss-120b
+GROQ_STT_MODEL=whisper-large-v3
+
+# الصوت: male أو female، والسرعة: calm أو normal أو fast
+VOICE_GENDER=male
+VOICE_SPEED=normal
+
+ASSISTANT_NAME=Jarvis
+USER_TITLE=سيدي
+USER_TIMEZONE=Africa/Cairo
+
+# ---- اختياري ----
+DEFAULT_CITY=Alexandria
+# 1 = يكمل الحديث ويُقاطَع دون ذكر اسمه
+CHAT_MODE=0
+HOST=127.0.0.1
+PORT=8000
