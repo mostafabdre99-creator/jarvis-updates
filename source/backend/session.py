@@ -12,6 +12,7 @@ from datetime import datetime
 from fastapi import WebSocket
 
 from . import games, quick, speedtest
+from .learning import Plan, describe
 from .errors import ServiceError
 from .groq_client import ToolCall
 from .registry import ToolContext, ToolError
@@ -38,6 +39,7 @@ class Session:
         self.ws, self.core, self.s = ws, core, core.settings
         self.state = "idle"
         self.closed = False
+        self.done: list[tuple[str, dict]] = []   # ما نفذه النموذج في الدور الحالي
         self.quiet = False
         self.voice_on = True
         self.mic_on = False
@@ -643,19 +645,23 @@ class Session:
         if word in HUSH or (word in HALT and time.monotonic() - self.cut_at < 5):
             await self.set_state("idle")   # "جارفيس، وقف" وهو يتكلم تعني اسكت، لا أوقف الموسيقى
             return
+        if plan := self.core.mind.understand(text):
+            return await self._run_plan(text, plan)
         if instant := quick.match_all(text, self.core.knows_app, self.core.here, self.core.is_open):
             return await self._run_quick(text, instant)
         convo.messages.append({"role": "user", "content": text})
         filler = self._spawn(self._filler(ended))
         self._open_tts()  # نفتح اتصال الصوت بالتوازي مع التفكير لتوفير زمن المصافحة
 
-        ctx = self._tool_context()
+        ctx, self.done = self._tool_context(), []
         for round_ in range(MAX_TOOL_ROUNDS):
             tools = self.core.registry.schemas(self.s) if round_ < MAX_TOOL_ROUNDS - 1 else None
             calls = await self._stream_reply(tools)
             if not calls:
                 break
-            if direct := await self._run_tools(calls, ctx):
+            direct = await self._run_tools(calls, ctx)
+            self.core.mind.note(text, self.done, by_model=bool(direct) and round_ == 0)
+            if direct:
                 # الأداة نفسها تعرف ماذا تقول: نوفر طلبًا ثانيًا للنموذج وثانية من الانتظار
                 await self.send("response_delta", text=direct)
                 splitter = SentenceSplitter()
@@ -669,7 +675,48 @@ class Session:
         self._spawn(convo.compact(self.core.groq))
         await self._after_reply()
 
-    async def _run_quick(self, text: str, steps: list[quick.Quick]) -> None:
+    async def _run_plan(self, text: str, plan: Plan) -> None:
+        """جملة فهمها مما تعلمه، أو درس جديد."""
+        ar, mind = self.language == "ar", self.core.mind
+        log.info("التعلم: %s", plan.kind)
+        if plan.kind == "teach_alias":
+            mind.add_alias(*plan.learned)
+            return await self._answer(text, f"فهمت. لما أسمع {plan.learned[0]}، هعرف إنك تقصد {plan.learned[1]}." if ar else f"Got it, {plan.learned[0]} means {plan.learned[1]}.")
+        if plan.kind == "teach":
+            problem = mind.add_skill(plan.name, plan.steps)
+            if problem and not ar:
+                problem = await self._in_english(problem)
+            return await self._answer(text, problem or (f"اتعلمتها. لما تقول {plan.name}، {describe(plan.steps)}." if ar else f"Learned. Just say {plan.name}."))
+        if plan.kind == "skill":
+            return await self._run_skill(text, plan)
+        after = ""
+        if plan.learned:
+            mind.add_alias(*plan.learned)
+            after = " وهفتكرها المرة الجاية." if ar else " I'll remember that."
+        await self._run_quick(text, plan.steps, after)
+
+    async def _answer(self, text: str, reply: str) -> None:
+        self.core.conversation.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
+        await self._speak_line(reply)
+
+    async def _run_skill(self, text: str, plan: Plan) -> None:
+        """كل الخطوات، ولو تعذرت واحدة. ولا نقول إنها تمت إلا إن أكدتها الأداة."""
+        ctx, failed, done = self._tool_context(), [], 0
+        for q in plan.steps:
+            await self.send("tool_call", id="skill", name=q.tool)
+            r = await self.core.registry.execute(q.tool, json.dumps(q.args), ctx)
+            await self.send("tool_result", id="skill", name=q.tool, ok=r["ok"])
+            log.info("مهارة، %s: %s", q.tool, "نجح" if r["ok"] else r.get("error"))
+            done += r["ok"]
+            if not r["ok"] and q.tool != "close_app":   # المغلق أصلًا لا يُعد فشلًا
+                failed.append(describe([q]))
+        if self.language == "ar":
+            reply = f"{plan.name} جاهز." if not failed else f"نفذت {plan.name}، لكن لم أستطع أن {'، ولا أن '.join(failed)}." if done else f"لم أستطع تنفيذ {plan.name}."
+        else:
+            reply = f"{plan.name} is ready." if not failed else f"I ran {plan.name}, but some steps failed." if done else f"I couldn't run {plan.name}."
+        await self._answer(text, reply)
+
+    async def _run_quick(self, text: str, steps: list[quick.Quick], after: str = "") -> None:
         """أمر معروف: ننفذه مباشرة، ولا نقول إنه تم إلا إن أكدت الأداة ذلك."""
         ctx, replies = self._tool_context(), []
         for q in steps:
@@ -684,6 +731,9 @@ class Session:
             else:
                 replies.append(await self._in_english(r["error"]) if self.language == "en" else r["error"])
                 break
+        else:
+            replies[-1] += after
+        self.core.mind.note(text, [(q.tool, q.args) for q in steps])
         reply = " ".join(replies)
         self.core.conversation.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
         await self._speak_line(reply)
@@ -691,7 +741,7 @@ class Session:
     def _tool_context(self) -> ToolContext:
         c = self.core
         ctx = ToolContext(self.s, c.db, c.http, self._confirm, c.conversation.reset, c.apps, c.files, c.groq,
-                          self._camera, self.language, lambda text: self.send("step", text=text))
+                          self._camera, c.mind, self.language, lambda text: self.send("step", text=text))
         ctx.execute = lambda name, args: c.registry.execute(name, json.dumps(args), ctx)
         return ctx
 
@@ -811,6 +861,8 @@ class Session:
                 try:
                     args = json.loads(c.arguments or "{}")
                     more = args.pop("more_steps", False)
+                    if r["ok"] and "choices" not in (r.get("result") or {}):
+                        self.done.append((c.name, args))
                     said.append(tool.say(args, r["result"], self.language == "ar") if r["ok"] and tool.say and not more else None)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     said.append(None)

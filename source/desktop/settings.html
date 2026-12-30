@@ -61,7 +61,7 @@
   .field .in { grid-column: 2; } .field small { color: var(--dim); font-size: .9rem; line-height: 1.5; display: block; } .field a, .hint a { color: var(--hot); font-size: .92rem; }
   .hint { color: var(--dim); font-size: .95rem; line-height: 1.6; padding: .3rem 0 .6rem; }
   .link { background: none; border: 0; padding: 0; color: var(--hot); text-decoration: underline; font-size: .92rem; }
-  .btns { display: flex; gap: .7rem; align-items: center; } .btns select { flex: 0 1 11rem; }
+  #learned .row p { min-width: 0; overflow-wrap: anywhere; } #learned h3 { font-size: 1rem; font-weight: 600; color: var(--hot); padding-top: .7rem; } .btns { display: flex; gap: .7rem; align-items: center; } .btns select { flex: 0 1 11rem; }
 
   #pillview { display: grid; place-items: center; }
   #fake { display: flex; align-items: center; gap: .5rem; height: 2.7rem; padding: 0 .35rem 0 1rem; border-radius: 2rem; background: #050506; border: 1px solid var(--line); box-shadow: 0 0 1.3rem rgb(255 61 80 / .4); font-size: .9rem; transition: opacity .2s; } #fake .orb { width: 2.1rem; }
@@ -164,6 +164,12 @@
           <div class="field"><label for="GMAIL_APP_PASSWORD">كلمة مرور تطبيق <a href="https://myaccount.google.com/apppasswords" target="_blank">أنشئها</a><small>ليست كلمة مرور حسابك. يلزم تفعيل التحقق بخطوتين، ويمكنك إلغاؤها في أي وقت.</small></label><input class="in ltr" type="password" id="GMAIL_APP_PASSWORD" autocomplete="off" spellcheck="false"></div>
           <div class="field"><label for="TELEGRAM_BOT_TOKEN">بوت Telegram <a href="https://t.me/BotFather" target="_blank">افتح BotFather</a><small>أرسل إليه ⁦/newbot⁩ وانسخ الرمز هنا. بعد الحفظ أرسل ⁦/start⁩ إلى بوتك واكتب له الكود الظاهر على الشاشة. <button id="unphone" type="button" class="link">افصل الهاتف المربوط</button></small></label><input class="in ltr" type="password" id="TELEGRAM_BOT_TOKEN" autocomplete="off" spellcheck="false"></div>
         </div>
+      </section>
+
+      <section class="card wide" data-on="mind">
+        <h2 data-icon="brain"><span>ما تعلمه منك<small>محفوظ على جهازك وحده. امسح ما تشاء</small></span></h2>
+        <p class="hint">علّمه أمرًا: «لما أقول وضع اللعب، اقفل بريف وافتح ستيم». وصحح له: «لا، قصدي نوت باد».</p>
+        <div class="rows" id="learned"></div>
       </section>
 
       <section class="card side" data-on="home perf">

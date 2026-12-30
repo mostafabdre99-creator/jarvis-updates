@@ -16,8 +16,9 @@ MAX_ROUNDS = 6
 
 async def ask(core, convo, text: str, confirm, hidden: frozenset[str] = frozenset()) -> str:
     language = language_of(text)
-    ctx = ToolContext(core.settings, core.db, core.http, confirm, convo.reset, core.apps, core.files, core.groq, None, language)
-    steps = quick.match_all(text, core.knows_app)
+    ctx = ToolContext(core.settings, core.db, core.http, confirm, convo.reset, core.apps, core.files, core.groq, None, core.mind, language)
+    skill = core.mind.skill(text)
+    steps = skill.steps if skill else quick.match_all(core.mind.apply(text), core.knows_app) or quick.match_all(text, core.knows_app)
     if steps and not any(q.tool in hidden for q in steps):
         replies = []
         for q in steps:

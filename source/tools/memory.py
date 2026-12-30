@@ -36,7 +36,7 @@ def _confirm(ctx, args):
     if args["action"] == "delete":
         return f"سأنسى هذه المعلومة: {_find(ctx, args.get('id'))['content']}. هل أمضي؟"
     if args["action"] == "delete_all":
-        return "سأنسى كل ما أعرفه عنك، ومعه المحادثة الحالية. هل أمضي؟"
+        return "سأنسى كل ما أعرفه عنك وكل ما علمتني إياه، ومعه المحادثة الحالية. هل أمضي؟"
     return None
 
 
@@ -63,5 +63,6 @@ def memory(ctx, action, content="", category="general", id=None):
         ctx.db.run("DELETE FROM memories WHERE id=?", id)
         return {"forgotten": row["content"]}
     count = ctx.db.run("DELETE FROM memories").rowcount
+    ctx.db.run("DELETE FROM learned")
     ctx.forget_conversation()
     return {"forgotten_count": count}

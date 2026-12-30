@@ -35,6 +35,7 @@ class ToolContext:
     files: Any = None   # فهرس الملفات
     brain: Any = None   # للنظر في الصور
     camera: Callable[..., Awaitable[Any]] | None = None
+    mind: Any = None    # ما تعلمه من صاحبه
     language: str = "ar"
     status: Callable[[str], Awaitable[None]] | None = None    # خطوة جارية تظهر على الشاشة
     execute: Callable[[str, dict], Awaitable[dict]] | None = None   # أداة أخرى، بقواعد الموافقة نفسها

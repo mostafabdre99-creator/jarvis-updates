@@ -18,17 +18,19 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import device_voice, tabs, usage
+from . import device_voice, tabs, usage, web
 from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
 from .db import DB
 from .fileindex import REFRESH, FileIndex
 from .groq_client import GroqClient
+from .learning import Learning
 from .phrases import Phrases
 from .registry import Registry
 from .session import Session
 from .telegram import Telegram
+from .text import normalize
 from .voice import Voice
 from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
@@ -54,6 +56,7 @@ class Core:
         self.phrases = Phrases(home)
         self.voice = Voice(settings, self.http, self.phrases)
         self.conversation = Conversation(settings, self.db)
+        self.mind = self.conversation.mind = Learning(self.db, self.knows_app, self.exact_name)
         self.issues = static_issues(settings)
         self.wake_model = load_wake_model()
         self.voiceprint = load_voiceprint(Path(settings.db_path).parent)
@@ -89,8 +92,16 @@ class Core:
         found = self.apps.find(name)
         return bool(found) and found[0][0] >= 0.85
 
+    def exact_name(self, name: str) -> bool:
+        """اسم معروف كما هو، فلا يُعد سمعًا خاطئًا."""
+        key = normalize(name)
+        if key in web.SITE_NAMES or key in web.BROWSER_NAMES:
+            return True
+        found = self.apps.find(name)
+        return bool(found) and found[0][0] >= 0.97
+
     def vocabulary(self) -> str:
-        return "افتح يوتيوب، دور على ملف، وطي الصوت، Brave، Steam، " + self.apps.vocabulary()
+        return self.mind.words() + "افتح يوتيوب، دور على ملف، وطي الصوت، Brave، Steam، " + self.apps.vocabulary()
 
     async def index_loop(self) -> None:
         """فهرسة البرامج والملفات في الخلفية، ثم تحديثها دوريًا."""
@@ -244,6 +255,16 @@ def create_app(settings: Settings) -> FastAPI:
         if name not in device_voice.NAMES or not (pcm := await core.voice.preview(name)):
             raise HTTPException(422)
         return {"pcm": base64.b64encode(pcm).decode()}
+
+    @app.post("/api/learned")
+    async def learned(request: Request):
+        """ما تعلمه، لعرضه في الإعدادات. ومع remove يمسح عنصرًا واحدًا."""
+        if not same_origin(request.headers):
+            raise HTTPException(403)
+        drop = (await request.json()).get("remove")
+        if isinstance(drop, dict) and isinstance(drop.get("id"), int):
+            core.mind.remove(str(drop.get("kind")), drop["id"])
+        return {"items": core.mind.listing()}
 
     @app.post("/api/clear")
     async def clear(request: Request):

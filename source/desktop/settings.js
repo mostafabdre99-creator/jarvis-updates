@@ -102,6 +102,27 @@ $('update').addEventListener('click', async () => {
   $('ustatus').textContent = r?.error || r?.text || ''; $('update').disabled = false;
 });
 
+// ---------- ما تعلمه ----------
+const KINDS = { skill: 'مهارات علّمتها له', alias: 'كلمات كان يسمعها خطأ', fact: 'ما يعرفه عنك', habit: 'جمل صار ينفذها فورًا' };
+async function learned(remove) {
+  const items = await api.learned(remove), box = $('learned');
+  box.replaceChildren();
+  if (!items?.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = items ? 'لم يتعلم شيئًا بعد.' : 'تعذرت القراءة الآن.'; box.append(p); return; }
+  for (const [kind, title] of Object.entries(KINDS)) {
+    const mine = items.filter((x) => x.kind === kind);
+    if (!mine.length) continue;
+    const h = document.createElement('h3'); h.textContent = title; box.append(h);
+    for (const x of mine) {
+      const row = document.createElement('div'), p = document.createElement('p'), small = document.createElement('small'), b = document.createElement('button');
+      row.className = 'row'; p.textContent = x.title; small.textContent = x.detail; p.append(small);
+      b.type = 'button'; b.className = 'btn small'; b.textContent = 'امسح'; b.setAttribute('aria-label', `امسح ${x.title}`);
+      b.addEventListener('click', () => { if (b.dataset.sure) learned({ kind: x.kind, id: x.id }); else { b.dataset.sure = '1'; b.textContent = 'متأكد؟'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'امسح'; }, 4000); } });
+      row.append(p, b); box.append(row);
+    }
+  }
+}
+document.querySelector('[data-go=mind]').addEventListener('click', () => learned());
+
 // ---------- أزرار الأفعال ----------
 $('hear').addEventListener('click', async () => { const b = $('hear'); b.disabled = true; b.textContent = 'لحظة…'; const ok = await api.preview($('VOICE_NAME').value); b.textContent = ok ? 'اسمعه' : 'تعذر'; b.disabled = false; });
 $('unphone').addEventListener('click', async () => { await api.forgetPhone(); $('unphone').textContent = 'تم الفصل'; });
