@@ -116,3 +116,62 @@ async def test_stuck_or_failed_connection_is_replaced(monkeypatch):
     _serve(monkeypatch, OSError("x"), OSError("y"))
     with pytest.raises(ServiceError):
         await _collect()
+
+
+async def test_slow_gemini_hearing_is_overtaken_by_whisper(make, mock, monkeypatch):
+    """عند المستخدم أخذ Gemini عشرين ثانية ليسمع. البديل يبدأ معه، ثم يصبح هو الأول."""
+    import asyncio
+    import time
+    from backend import groq_client
+    monkeypatch.setattr(groq_client, "EARS_PATIENCE", 0.2)
+    connect = await make(gemini_api_key="gg")
+    c = await connect()
+    g = connect.core.groq
+    asked = []
+
+    async def slow(wav, prompt, model):
+        asked.append(model.id)
+        await asyncio.sleep(5)
+    monkeypatch.setattr(g, "_hear_with_gemini", slow)
+    mock.default_transcript = "افتح يوتيوب"
+    for limit in (1.0, 0.18):
+        t = time.perf_counter()
+        assert await g.transcribe(b"\0\0" * 8000) == "افتح يوتيوب"
+        assert time.perf_counter() - t < limit
+    assert len(asked) == 1      # الثانية لم تنتظره أصلًا
+
+
+async def test_slow_thinking_moves_to_another_service(make, mock, monkeypatch):
+    import asyncio
+    import time
+    from backend import groq_client
+    monkeypatch.setattr(groq_client, "CHAT_PATIENCE", 0.2)
+    connect = await make(gemini_api_key="gg")
+    g = connect.core.groq
+    send = g.http.send
+
+    async def lag(req, **kw):
+        if "/gemini/" in str(req.url) and req.url.path.endswith("completions"):
+            await asyncio.sleep(5)
+        return await send(req, **kw)
+    monkeypatch.setattr(g.http, "send", lag)
+    t = time.perf_counter()
+    assert "".join([e.text async for e in g.chat([{"role": "user", "content": "مرحبا"}])])
+    assert time.perf_counter() - t < 2 and g.last_model.provider == "groq"
+
+
+async def test_silent_microsoft_voice_does_not_hold_the_reply(make, mock, monkeypatch):
+    import asyncio
+    import time
+    from backend import voice
+    monkeypatch.setattr(voice, "SPARE_AFTER", 0.2)
+    connect = await make()
+
+    async def stuck(text):
+        await asyncio.sleep(5)
+        yield b"\1\1"
+    monkeypatch.setattr(voice, "edge", stuck)
+    mock.windows_voice = True
+    t, names = time.perf_counter(), []
+    assert [p async for p in connect.core.voice.speak("جملة جديدة لم تُحفظ", names.append)]
+    assert time.perf_counter() - t < 1.5 and names == ["windows"] and not connect.core.voice.good

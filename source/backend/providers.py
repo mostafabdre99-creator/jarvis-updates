@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from .config import Settings
 
+effort = {"quick": "minimal"}   # أقل تفكير لنماذج Gemini. إن رفضته الخدمة نعود إلى low
 SKIP_SIGNATURE = "skip_thought_signature_validator"   # من وثائق Gemini: لاستدعاء أداة لم يصدر عن Gemini نفسه
 
 
@@ -21,7 +22,7 @@ class Model:
     def headers(self) -> dict:
         return {"Authorization": f"Bearer {self.key}"} if self.key else {}
 
-    def options(self, max_tokens: int) -> dict:
+    def options(self, max_tokens: int, quick: bool = False) -> dict:
         """ما يقبله كل مزود. التفكير الطويل يؤخر الكلام، فنطلب أقله."""
         if self.provider == "groq":
             out: dict = {"max_completion_tokens": max_tokens, "temperature": 0.2}
@@ -31,7 +32,7 @@ class Model:
                 out |= {"reasoning_effort": "none", "reasoning_format": "hidden"}
             return out
         if self.provider == "gemini":
-            return {"max_tokens": max_tokens + 2000, "reasoning_effort": "low"}  # التفكير محسوب من الحد
+            return {"max_tokens": max_tokens + 2000, "reasoning_effort": effort["quick"] if quick else "low"}  # التفكير محسوب من الحد
         if self.provider == "nvidia":
             return {"max_tokens": max_tokens, "temperature": 0.2, "reasoning_effort": "none"}
         return {}

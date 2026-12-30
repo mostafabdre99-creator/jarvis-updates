@@ -19,7 +19,7 @@ from .text import is_arabic
 log = logging.getLogger("jarvis.voice")
 SAMPLE_RATE = 24000
 VOICES = {"male": {"ar": "ar-EG-ShakirNeural", "en": "en-GB-RyanNeural"}, "female": {"ar": "ar-EG-SalmaNeural", "en": "en-GB-SoniaNeural"}}
-SPEEDS = {"calm": "-4%", "normal": "+6%", "fast": "+18%"}
+SPEEDS = {"calm": "-4%", "normal": "+4%", "fast": "+18%"}
 style = {"gender": "male", "speed": "normal"}   # من الإعدادات، يضبطها Core عند البدء
 QUIET = 330          # نحو 1% من أعلى قيمة
 
@@ -52,13 +52,14 @@ FRAME, SAMPLES = 144, 576   # إطار MP3 واحد من هذه الخدمة: 48
 FIRST = 14                  # إطارات قبل أول صوت، نحو ثلث ثانية
 HEDGE = 1.4                 # إن لم يصل شيء خلالها نفتح محاولة ثانية بالتوازي
 
-GIVE_UP = 1.8               # ثم ننتقل إلى صوت آخر بدل الصمت
+GIVE_UP = 4.0
+SPARE_AFTER = 1.8           # بعدها يبدأ صوت آخر معه، ونأخذ الأسبق بدل الصمت
 RATE_LIMITED = 600.0
 
 
 async def _mp3(text: str):
     import edge_tts
-    async for chunk in edge_tts.Communicate(text, VOICES[style["gender"]]["ar" if is_arabic(text) else "en"], rate=SPEEDS[style["speed"]], pitch="-3Hz" if style["gender"] == "male" else "+0Hz").stream():
+    async for chunk in edge_tts.Communicate(text, VOICES[style["gender"]]["ar" if is_arabic(text) else "en"], rate=SPEEDS[style["speed"]]).stream():
         if chunk["type"] == "audio" and chunk["data"]:
             yield chunk["data"]
 
@@ -176,33 +177,47 @@ class Voice:
             on_source("cache")
             yield saved
             return
+        spare: asyncio.Task | None = None
         if self.good:
-            parts: list[bytes] = []
+            stream, parts = edge(text), []
+            first = asyncio.create_task(anext(stream, b""))
             try:
-                async for pcm in edge(text):
-                    if not parts:
-                        on_source("microsoft")
-                    parts.append(pcm)
-                    yield pcm
-                self.fails = 0
-                if self.phrases:
-                    self.phrases.put(text, b"".join(parts))
-                return
+                await asyncio.wait({first}, timeout=SPARE_AFTER)
+                if not first.done() or first.exception():
+                    spare = asyncio.create_task(self._spare(text))
+                    waiting = {t for t in (first, spare) if not t.done()}
+                    while waiting and not any(t.done() and not t.exception() for t in (first, spare)):
+                        waiting = (await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED))[1]
+                if first.done() and not first.exception():
+                    on_source("microsoft")
+                    if first.result():
+                        parts.append(first.result())
+                        yield first.result()
+                    async for pcm in stream:
+                        parts.append(pcm)
+                        yield pcm
+                    self.fails = 0
+                    if self.phrases:
+                        self.phrases.put(text, b"".join(parts))
+                    return
+                self._edge_failed()
             except ServiceError:
                 self._edge_failed()
                 if parts:
                     return   # قيل معظم الجملة؛ إعادتها من أولها بصوت آخر أسوأ
-        language = "ar" if is_arabic(text) else "en"
+            finally:
+                first.cancel()
+                if spare and (parts or not spare.done()):
+                    spare.cancel()
+        name, pcm = await (spare or self._spare(text))
+        on_source(name)
+        yield pcm
+
+    async def _spare(self, text: str) -> tuple[str, bytes]:
         try:
-            pcm = trim(await asyncio.wait_for(local_voice.synth(text, language), 10))
-            on_source("windows")
-            yield pcm
-            return
+            return "windows", trim(await asyncio.wait_for(local_voice.synth(text, "ar" if is_arabic(text) else "en"), 10))
         except (ServiceError, asyncio.TimeoutError):
-            pass
-        pcm = await self._gemini(text)
-        on_source("gemini")
-        yield trim(pcm)
+            return "gemini", trim(await self._gemini(text))
 
     async def _gemini(self, text: str) -> bytes:
         failed = ServiceError("الصوت", "تعذر تشغيل الصوت الآن.")
