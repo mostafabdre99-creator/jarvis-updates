@@ -29,6 +29,7 @@ class Mock:
         self.edge_down = False            # خدمة Microsoft لا ترسل صوتًا
         self.windows_voice = True
         self.windows: list[str] = []
+        self.local_voice = lambda text: b""   # الصوت العربي على الجهاز: غير متاح ما لم يطلبه الاختبار
         self.gemini_said: list[str] = []
         self.languages: deque[str] = deque()   # اللغة التي يعلنها Whisper
         self.looks: list[dict] = []

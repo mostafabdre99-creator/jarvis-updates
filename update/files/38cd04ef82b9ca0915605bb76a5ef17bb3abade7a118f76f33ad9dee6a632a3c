@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'; font-src 'self'">
+<title>تحديث Jarvis</title>
+<link rel="stylesheet" href="ui/theme.css">
+<style>
+  html { font-size: calc(100vw / 58); }
+  body { display: grid; grid-template-rows: 3.5rem 1fr; }
+  .box { --a: .8rem; --b: 1.8rem; --c: .8rem; --d: 1.8rem; direction: ltr; margin: .2rem 1.1rem 1.1rem; display: grid; grid-template-columns: 17.5rem 1fr; min-height: 0; }
+  .box > * { direction: rtl; min-height: 0; }
+  aside { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; border-right: 1px solid var(--line); background: radial-gradient(14rem 14rem at 50% 38%, rgb(150 18 36 / .28), transparent 75%); }
+  aside .orb { width: 12.5rem; margin-bottom: .8rem; }
+  #to { font-size: 2.5rem; line-height: 1.15; font-weight: 600; color: #fff; text-shadow: 0 0 1.4rem rgb(255 61 80 / .7); }
+  #from { color: var(--dim); font-size: 1rem; }
+  .side { display: flex; flex-direction: column; padding: 1.5rem 1.8rem 1.3rem; }
+  h1 { font-size: 1.6rem; line-height: 1.4; font-weight: 600; color: var(--hot); text-shadow: 0 0 1rem rgb(255 61 80 / .4); }
+  #sub { color: var(--dim); padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
+  #news { flex: 1; overflow-y: auto; margin: .5rem 0 .8rem; padding-left: .5rem; }
+  #news .new { animation: rise .45s both cubic-bezier(.2,.8,.3,1); } #news .new + .new { border-top: 1px solid var(--thin); }
+  #news .new:nth-child(2) { animation-delay: .07s; } #news .new:nth-child(3) { animation-delay: .14s; } #news .new:nth-child(n+4) { animation-delay: .2s; }
+  @keyframes rise { from { opacity: 0; translate: 0 .8rem; } }
+  #prog { padding: .2rem 0 1rem; } #prog p { display: flex; justify-content: space-between; margin-bottom: .45rem; } #pct { color: var(--hot); font-weight: 600; direction: ltr; }
+  .track { height: .5rem; border-radius: 1rem; background: #2a2025; overflow: hidden; } #fill { height: 100%; width: 0; border-radius: 1rem; background: linear-gradient(to left, #ff8390, var(--red)); box-shadow: 0 0 1rem var(--red); transition: width .3s; }
+  #err { color: #ffc27a; padding-bottom: .8rem; }
+  .btns { display: flex; justify-content: flex-end; gap: .8rem; } .btns .btn { min-width: 9.5rem; }
+</style>
+</head>
+<body>
+<div class="bar"><span class="brand">J.A.R.V.I.S.</span><span class="chip" id="chip"></span><span class="gap"></span>
+  <div class="win"><button data-win="close" aria-label="إغلاق"><svg class="i" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div></div>
+<main class="box frame">
+  <aside><div class="orb" aria-hidden="true"><img src="ui/orb-ring.webp" alt=""><img src="ui/orb-disc.webp" alt=""><img src="ui/orb-core.webp" alt=""></div><span class="latin" id="to"></span><span id="from"></span></aside>
+  <div class="side">
+    <h1 id="title"></h1><p id="sub"></p>
+    <div id="news"></div>
+    <div id="prog" role="status" hidden><p><span id="ptext">جارٍ التنزيل…</span><span id="pct">0%</span></p><div class="track"><div id="fill"></div></div></div>
+    <p id="err" role="alert" hidden></p>
+    <div class="btns"><button class="btn" id="later" type="button" data-win="close">لاحقًا</button><button class="btn main" id="go" type="button"></button></div>
+  </div>
+</main>
+<script src="ui/common.js"></script>
+<script src="update.js"></script>
+</body>
+</html>

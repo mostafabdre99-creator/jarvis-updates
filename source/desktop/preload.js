@@ -1,13 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('jarvis', {
-  get: () => ipcRenderer.invoke('settings:get'),
-  voiceState: () => ipcRenderer.invoke('voice:state'),
-  voice: (action) => ipcRenderer.invoke('voice:run', action),
-  forgetPhone: () => ipcRenderer.invoke('phone:forget'),
-  speed: () => ipcRenderer.invoke('speed:run'),
-  version: () => ipcRenderer.invoke('update:info'),
-  update: () => ipcRenderer.invoke('update:run'),
+  get: call('settings:get'), defaults: call('settings:defaults'), save: call('settings:save'),
+  voiceState: call('voice:state'), voice: call('voice:run'), forgetPhone: call('phone:forget'), speed: call('speed:run'),
+  volume: call('volume'), stats: call('stats'), clearChat: call('chat:clear'),
+  version: call('update:info'), update: call('update:run'), popup: call('update:popup'), install: call('update:install'),
   onUpdate: (fn) => ipcRenderer.on('update:status', (_e, data) => fn(data)),
-  save: (values) => ipcRenderer.invoke('settings:save', values),
+  win: call('win'),
 });

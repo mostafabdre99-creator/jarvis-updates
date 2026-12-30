@@ -33,6 +33,7 @@ from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
 
 from tools import open_item  # noqa: E402
+from tools.media import set_volume  # noqa: E402
 
 log = logging.getLogger("jarvis")
 FRONTEND = ROOT / "frontend"
@@ -100,7 +101,10 @@ class Core:
 
     async def warm_voice(self) -> None:
         await asyncio.sleep(4)
+        await self.voice.prepare()
         await local_voice.installed()
+        if self.settings.voice_source == "local":
+            return
         await self.phrases.warm(self.voice, lambda: bool(self.session and not self.session.available()))
 
     async def validate(self) -> None:
@@ -214,6 +218,32 @@ def create_app(settings: Settings) -> FastAPI:
         except (ValueError, KeyError, TypeError) as e:
             raise HTTPException(422, f"تخطيط غير صالح: {e}")
         (FRONTEND / "layout.json").write_text(json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return {"ok": True}
+
+    @app.post("/api/volume")
+    async def volume(request: Request):
+        """صوت الجهاز من شاشة الإعدادات. بدون رقم: قراءة فقط."""
+        if not same_origin(request.headers):
+            raise HTTPException(403)
+        try:
+            level = (await request.json()).get("level")
+            if level is not None and (isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 100):
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise HTTPException(422)
+        try:
+            return {"level": await asyncio.to_thread(set_volume, level)}
+        except Exception as e:
+            log.info("صوت الجهاز: %s", type(e).__name__)
+            raise HTTPException(503)
+
+    @app.post("/api/clear")
+    async def clear(request: Request):
+        if not same_origin(request.headers):
+            raise HTTPException(403)
+        if core.session:
+            await core.session.interrupt()
+        core.conversation.reset()
         return {"ok": True}
 
     @app.websocket("/ws")

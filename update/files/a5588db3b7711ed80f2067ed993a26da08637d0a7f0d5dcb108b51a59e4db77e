@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'; font-src 'self'">
+<title>إعدادات Jarvis</title>
+<link rel="stylesheet" href="ui/theme.css">
+<style>
+  html { font-size: calc(100vw / 104.9); }
+  body { display: grid; grid-template-rows: 3.5rem 1fr 4.4rem; }
+  .shell { direction: ltr; display: grid; grid-template-columns: 17rem 1fr; gap: 1rem; padding: 0 1.2rem; min-height: 0; }
+  .shell > * { direction: rtl; }
+
+  /* القائمة */
+  nav { --d: 0rem; --c: 4rem; --a: .8rem; --b: .8rem; display: flex; flex-direction: column; padding: 0 0 1.4rem; margin-top: .8rem; }
+  nav .orb { width: 12.6rem; margin: 1rem auto 1.1rem; }
+  nav button { display: flex; align-items: center; gap: 1.1rem; height: 3.35rem; margin: 0 2px; padding: 0 1.7rem; background: none; border: 0; color: #cfc6c9; font-size: 1.12rem; text-align: start; position: relative; transition: background .18s, color .18s; }
+  nav button svg { color: var(--red); width: 1.7em; height: 1.7em; }
+  nav button:hover { color: #fff; background: rgb(255 61 80 / .07); }
+  nav button[aria-current=page] { color: #fff; font-weight: 600; background: linear-gradient(to left, rgb(255 61 80 / .42), rgb(255 61 80 / .1)); box-shadow: inset 0 0 0 1px rgb(255 61 80 / .3); }
+  nav button[aria-current=page]::before { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: .3rem; background: var(--red); box-shadow: 0 0 1rem var(--red); }
+  nav button[aria-current=page] svg { color: #fff; filter: drop-shadow(0 0 .5rem var(--red)); }
+  nav .ticks { margin: auto 0 0 6.5rem; }
+
+  /* المحتوى */
+  main { --a: 2.2rem; --b: .8rem; --c: .8rem; --d: .8rem; display: flex; flex-direction: column; min-height: 0; }
+  main header { display: flex; align-items: center; gap: 1.2rem; margin: .7rem 1.8rem .6rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 1.7rem; line-height: 1.4; font-weight: 600; color: var(--hot); text-shadow: 0 0 1.1rem rgb(255 61 80 / .45); }
+  #cards { flex: 1; min-height: 0; overflow-y: auto; padding: .3rem 1.8rem 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.6rem; grid-auto-rows: minmax(min-content, 1fr); }
+  .card { background: linear-gradient(170deg, #121014, var(--panel) 55%); border: 1px solid var(--line); border-radius: .75rem; padding: .85rem 1.5rem .45rem; box-shadow: inset 0 0 2.4rem rgb(255 61 80 / .05), 0 0 1.1rem rgb(255 61 80 / .06); display: grid; grid-template: auto 1fr / 1fr; column-gap: 1.6rem; min-width: 0; }
+  .card.side { grid-template-columns: 1fr 16.5rem; }
+  .card h2 { display: flex; gap: 1rem; align-items: center; font-size: 1.3rem; line-height: 1.35; font-weight: 600; color: var(--red); margin-bottom: .3rem; text-shadow: 0 0 .9rem rgb(255 61 80 / .3); }
+  .card h2 > svg { width: 2rem; height: 2rem; }
+  .card h2 small { display: block; font-size: .92rem; font-weight: 400; color: var(--dim); text-shadow: none; }
+  .rows { grid-column: 1; display: flex; flex-direction: column; justify-content: space-evenly; min-width: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; min-height: 2.75rem; padding: .18rem 0; border-top: 1px solid var(--thin); }
+  .row:first-child { border-top: 0; }
+  .row > label, .row > .lab { min-width: 0; } .row > label, .row > .lab { flex: 1 1 auto; } .side .row select { flex-basis: 11rem; } body[data-page=home] .row > label, body[data-page=home] .row > .lab { white-space: nowrap; }
+  .row small { display: block; color: var(--dim); font-size: .9rem; line-height: 1.45; }
+  .show { grid-column: 2; grid-row: 1 / 3; border: 1px solid var(--line); border-radius: .5rem; background: #08070a; position: relative; overflow: hidden; }
+  body:not([data-page=home]) .home-only, body[data-page=home] .more { display: none !important; }
+  body:not([data-page=home]) #cards { grid-auto-rows: min-content; }
+  body:not([data-page=home]) .row { min-height: 3.6rem; }
+  .wide { grid-column: 1 / -1; }
+
+  /* عناصر التحكم */
+  .sw { appearance: none; flex: none; width: 3.7rem; height: 1.85rem; border-radius: 1rem; border: 1px solid #55494d; background: #1b181c; position: relative; cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; }
+  .sw::before { content: ""; position: absolute; top: 50%; right: .22rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; translate: 0 -50%; background: #9a9095; transition: right .22s cubic-bezier(.3,1.5,.5,1), background .2s; }
+  .sw:checked { background: linear-gradient(90deg, #d32a3f, #7d1525); border-color: var(--red); box-shadow: 0 0 .9rem rgb(255 61 80 / .35); }
+  .sw:checked::before { right: calc(100% - 1.52rem); background: #ffe6e9; }
+  .slide { display: flex; align-items: center; gap: 1rem; flex: 0 1 19rem; min-width: 9rem; } .slide output { width: 3rem; color: #d8cfd2; font-size: 1rem; text-align: end; direction: ltr; }
+  input[type=range] { appearance: none; flex: 1; min-width: 0; height: 1.4rem; background: none; cursor: pointer; direction: rtl; }
+  input[type=range]::-webkit-slider-runnable-track { height: .26rem; border-radius: 1rem; background: linear-gradient(to left, var(--red) var(--p, 50%), #3a3135 var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.1rem; height: 1.1rem; margin-top: -.42rem; border-radius: 50%; background: var(--red); box-shadow: 0 0 .8rem rgb(255 61 80 / .7); }
+  input[type=range]:disabled { opacity: .35; }
+  select, .in { height: 2.45rem; padding: 0 .9rem; background: #131115; border: 1px solid #5b3a41; border-radius: .45rem; min-width: 0; }
+  select { flex: 0 1 15rem; min-width: 9rem; height: 2.3rem; appearance: none; padding-left: 2.4rem; cursor: pointer; background: #131115 url("ui/down.svg") no-repeat left .9rem center / .85rem; }
+  select:hover, .in:hover { border-color: var(--line); } option { background: #151217; }
+  .in { flex: 0 1 19rem; width: 100%; user-select: text; } .in.ltr { direction: ltr; text-align: left; } .in::placeholder { color: #857a7e; direction: rtl; }
+  .field { display: grid; grid-template-columns: 1fr 24rem; gap: .2rem 1.4rem; align-items: center; padding: .7rem 0; border-top: 1px solid var(--thin); } .field:first-child { border-top: 0; }
+  .field .in { grid-column: 2; } .field small { color: var(--dim); font-size: .9rem; line-height: 1.5; display: block; } .field a, .hint a { color: var(--hot); font-size: .92rem; }
+  .hint { color: var(--dim); font-size: .95rem; line-height: 1.6; padding: .3rem 0 .6rem; }
+  .link { background: none; border: 0; padding: 0; color: var(--hot); text-decoration: underline; font-size: .92rem; }
+  .btns { display: flex; gap: .7rem; }
+
+  #pillview { display: grid; place-items: center; }
+  #fake { display: flex; align-items: center; gap: .5rem; height: 2.7rem; padding: 0 .35rem 0 1rem; border-radius: 2rem; background: #050506; border: 1px solid var(--line); box-shadow: 0 0 1.3rem rgb(255 61 80 / .4); font-size: .9rem; transition: opacity .2s; } #fake .orb { width: 2.1rem; }
+  .graph { height: 50%; padding: .55rem .9rem; position: relative; } .graph + .graph { border-top: 1px solid var(--line); } .graph p { display: flex; justify-content: space-between; font: 600 .92rem/1.4 Oxanium, Plex; position: relative; z-index: 1; } .graph b { color: var(--hot); font-weight: 600; direction: ltr; }
+  .graph canvas { position: absolute; inset: auto 0 0; width: 100%; height: 68%; }
+  .about { display: grid; grid-template-columns: auto 1px 1fr; gap: 1.6rem; align-items: center; align-self: center; } .about hr { height: 4.4rem; border: 0; background: var(--line); }
+  .about .latin { font-size: 1.75rem; font-weight: 600; } .about p { white-space: nowrap; } .about p { color: var(--dim); font-size: .95rem; }
+  .show.bare { border: 0; background: none; display: grid; place-items: center; overflow: visible; } .show.bare .orb { width: 10rem; }
+
+  footer { display: flex; align-items: center; gap: 1rem; margin: 0 1.2rem 0 19.2rem; }
+  #msg { flex: 1; text-align: center; color: #ffc27a; font-size: 1rem; } #msg.ok { color: #ff9aa4; }
+  footer .btn { min-width: 10rem; }
+</style>
+</head>
+<body data-page="home">
+<div class="bar">
+  <span class="brand">J.A.R.V.I.S.</span><span class="chip" id="online">متصل</span><span class="gap"></span>
+  <div class="clock"><span id="time"></span><span id="date"></span><span id="bat" hidden></span></div>
+  <div class="win"><button data-win="min" aria-label="تصغير"><svg class="i" viewBox="0 0 16 16"><path d="M2 8h12"/></svg></button><button data-win="max" aria-label="تكبير"><svg class="i" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11"/></svg></button><button data-win="close" aria-label="إغلاق"><svg class="i" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
+</div>
+
+<form id="form" class="shell">
+  <nav class="frame" aria-label="أقسام الإعدادات">
+    <div class="orb" aria-hidden="true"><img src="ui/orb-ring.webp" alt=""><img src="ui/orb-disc.webp" alt=""><img src="ui/orb-core.webp" alt=""></div>
+    <button type="button" data-go="home" data-icon="gear">عام</button>
+    <button type="button" data-go="display" data-icon="palette">المظهر</button>
+    <button type="button" data-go="audio" data-icon="speaker">الصوت والسمع</button>
+    <button type="button" data-go="mind" data-icon="brain">العقل والحسابات</button>
+    <button type="button" data-go="perf" data-icon="chip">الأداء</button>
+    <button type="button" data-go="privacy" data-icon="shield">الخصوصية</button>
+    <button type="button" data-go="about" data-icon="info">عن جارفيس</button>
+    <div class="ticks"></div>
+  </nav>
+
+  <main class="frame">
+    <header><h1 id="title">الإعدادات</h1><div class="ticks"></div></header>
+    <div id="cards">
+      <section class="card" data-on="home">
+        <h2 data-icon="gear"><span>إعدادات عامة<small>كيف يعمل جارفيس معك</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="AUTOSTART">يبدأ مع Windows</label><input class="sw" type="checkbox" id="AUTOSTART"></div>
+          <div class="row"><label for="AUTO_LISTEN">يسمعني دائمًا ويرد حين أناديه</label><input class="sw" type="checkbox" id="AUTO_LISTEN"></div>
+          <div class="row"><label for="TRAY">زر X يخفيه بجانب الساعة</label><input class="sw" type="checkbox" id="TRAY"></div>
+        </div>
+      </section>
+
+      <section class="card side" data-on="home display">
+        <h2 data-icon="screen"><span>إعدادات العرض<small>الحبّاية التي تنزل أعلى الشاشة</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="PILL">إظهار الحبّاية<small class="more">تظهر حين تناديه والنافذة مصغّرة. لا تظهر أثناء الألعاب.</small></label><input class="sw" type="checkbox" id="PILL"></div>
+          <div class="row"><label for="PILL_OPACITY">الوضوح</label><span class="slide"><input type="range" id="PILL_OPACITY" min="40" max="100" step="5"><output></output></span></div>
+          <div class="row"><label for="PILL_SCALE">الحجم</label><span class="slide"><input type="range" id="PILL_SCALE" min="80" max="140" step="5"><output></output></span></div>
+        </div>
+        <div class="show" id="pillview" aria-hidden="true"><div id="fake"><span>أمرك يا باشا</span><div class="orb"><img src="ui/orb-disc.webp" alt=""><img src="ui/orb-core.webp" alt=""></div></div></div>
+      </section>
+
+      <section class="card" data-on="home audio">
+        <h2 data-icon="speaker"><span>إعدادات الصوت<small>صوته وصوت الجهاز</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="VOICE_VOLUME">صوت جارفيس</label><span class="slide"><input type="range" id="VOICE_VOLUME" min="10" max="150" step="5"><output></output></span></div>
+          <div class="row"><label for="sysvol">صوت الجهاز<small class="more">يتغير فورًا دون حفظ.</small></label><span class="slide"><input type="range" id="sysvol" min="0" max="100" disabled><output>—</output></span></div>
+          <div class="row"><label for="VOICE_SOURCE">نوع الصوت<small class="more">«من جهازي» أسرع ويعمل دون إنترنت. «الأوضح» من Microsoft، وإن تعطل ينتقل وحده إلى صوت جهازك.</small></label><select id="VOICE_SOURCE"><option value="auto">الأوضح (إنترنت)</option><option value="local">من جهازي (فوري)</option></select></div>
+        </div>
+      </section>
+      <section class="card" data-on="audio">
+        <h2 data-icon="mic"><span>الكلام والسمع<small>طريقة كلامه وكيف يلتقط صوتك</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="VOICE_GENDER">المتحدث<small>لصوت الإنترنت فقط</small></label><select id="VOICE_GENDER"><option value="male">رجل</option><option value="female">امرأة</option></select></div>
+          <div class="row"><label for="VOICE_SPEED">سرعة الكلام</label><select id="VOICE_SPEED"><option value="calm">هادئة</option><option value="normal">عادية</option><option value="fast">سريعة</option></select></div>
+          <div class="row"><label for="WAKE_SENSITIVITY">التقاط اسمه</label><select id="WAKE_SENSITIVITY"><option value="normal">عادي</option><option value="high">حساس</option></select></div>
+          <div class="row"><label for="CHAT_MODE">وضع المحادثة<small>بعد الرد أكمل معه 8 ثوانٍ وأقاطعه دون ذكر اسمه.</small></label><input class="sw" type="checkbox" id="CHAT_MODE"></div>
+        </div>
+      </section>
+
+      <section class="card wide" data-on="mind">
+        <h2 data-icon="key"><span>المفاتيح<small>Gemini للسمع والتفكير، وGroq للبحث والمساندة. كلاهما مجاني</small></span></h2>
+        <div class="rows">
+          <div class="field"><label for="GEMINI_API_KEY">مفتاح Gemini <a href="https://aistudio.google.com/apikey" target="_blank">احصل عليه</a><small>قد تستخدم Google ما يصلها من المفتاح المجاني لتحسين خدماتها.</small></label><input class="in ltr" type="password" id="GEMINI_API_KEY" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="GROQ_API_KEY">مفتاح Groq <a href="https://console.groq.com/keys" target="_blank">احصل عليه</a></label><input class="in ltr" type="password" id="GROQ_API_KEY" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="NVIDIA_API_KEY">مفتاح NVIDIA (اختياري) <a href="https://build.nvidia.com/settings/api-keys" target="_blank">احصل عليه</a><small>يخفف عن Gemini عند التحكم في البرامج.</small></label><input class="in ltr" type="password" id="NVIDIA_API_KEY" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="CUSTOM_BASE_URL">خدمة أخرى (اختياري): الرابط</label><input class="in ltr" id="CUSTOM_BASE_URL" placeholder="https://…/v1" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="CUSTOM_MODEL">اسم النموذج</label><input class="in ltr" id="CUSTOM_MODEL" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="CUSTOM_API_KEY">مفتاحها</label><input class="in ltr" type="password" id="CUSTOM_API_KEY" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </section>
+      <section class="card wide" data-on="mind">
+        <h2 data-icon="user"><span>عنك<small>كيف يناديك وما يخبرك به</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="USER_TITLE">يناديك بـ</label><input class="in" id="USER_TITLE" maxlength="40"></div>
+          <div class="row"><label for="DEFAULT_CITY">مدينتك للطقس</label><input class="in" id="DEFAULT_CITY" maxlength="60"></div>
+          <div class="row"><label for="BRIEF_TIME">موعد ملخص الصباح<small>اتركه فارغًا لإيقافه.</small></label><input class="in" id="BRIEF_TIME" type="time"></div>
+        </div>
+      </section>
+      <section class="card wide" data-on="mind">
+        <h2 data-icon="link"><span>حساباتك<small>اختياري. الروابط والمفاتيح تبقى على جهازك</small></span></h2>
+        <p class="hint">ما تسأل عنه من بريدك أو مواعيدك يصل إلى عقل جارفيس كي يجيبك. لا يرسل بريدًا أبدًا، بل يجهز مسودات. لحذف خانة محفوظة اكتب فيها علامة -</p>
+        <div class="rows">
+          <div class="field"><label for="GOOGLE_CALENDAR_ICS">Google Calendar <a href="https://calendar.google.com/calendar/r/settings" target="_blank">افتح الإعدادات</a><small>اختر تقويمك، ثم من Integrate calendar انسخ Secret address in iCal format.</small></label><input class="in ltr" type="password" id="GOOGLE_CALENDAR_ICS" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="GMAIL_ADDRESS">عنوان Gmail</label><input class="in ltr" id="GMAIL_ADDRESS" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="GMAIL_APP_PASSWORD">كلمة مرور تطبيق <a href="https://myaccount.google.com/apppasswords" target="_blank">أنشئها</a><small>ليست كلمة مرور حسابك. يلزم تفعيل التحقق بخطوتين، ويمكنك إلغاؤها في أي وقت.</small></label><input class="in ltr" type="password" id="GMAIL_APP_PASSWORD" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="TELEGRAM_BOT_TOKEN">بوت Telegram <a href="https://t.me/BotFather" target="_blank">افتح BotFather</a><small>أرسل إليه ⁦/newbot⁩ وانسخ الرمز هنا. بعد الحفظ أرسل ⁦/start⁩ إلى بوتك واكتب له الكود الظاهر على الشاشة. <button id="unphone" type="button" class="link">افصل الهاتف المربوط</button></small></label><input class="in ltr" type="password" id="TELEGRAM_BOT_TOKEN" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </section>
+
+      <section class="card side" data-on="home perf">
+        <h2 data-icon="chip"><span>الأداء<small>خفّة البرنامج على جهازك</small></span></h2>
+        <div class="rows">
+          <div class="row"><label for="PERF">وضع الأداء<small class="more">«التوفير» يرسم نصف الحركة، فيترك الجهاز لألعابك.</small></label><select id="PERF"><option value="balanced">متوازن</option><option value="saver">توفير</option></select></div>
+          <div class="row"><label for="CALM">تقليل الحركة</label><input class="sw" type="checkbox" id="CALM"></div>
+          <div class="row"><span class="lab">قياس السرعة<small class="more">يقيس السمع والتفكير والصوت من جهازك.</small></span><button class="btn small" id="speed" type="button">قِس الآن</button></div>
+        </div>
+        <div class="show"><div class="graph"><p><span>المعالج</span><b id="cpu">—</b></p><canvas id="gcpu"></canvas></div><div class="graph"><p><span>الذاكرة</span><b id="ram">—</b></p><canvas id="gram"></canvas></div></div>
+      </section>
+
+      <section class="card" data-on="home privacy">
+        <h2 data-icon="shield"><span>الخصوصية والأمان<small>لا يُرسل إلا كلامك بعد أن تناديه</small></span></h2>
+        <div class="rows">
+          <div class="row"><span class="lab">بصمة صوتي<small id="vstatus" role="status"></small></span><span class="btns"><button class="btn small" id="forget" type="button" hidden>احذفها</button><button class="btn small" id="enroll" type="button">سجّل صوتي</button></span></div>
+          <div class="row"><label for="VOICE_LOCK">التحقق من الصوت<small class="more">يعمل بعد تسجيل بصمتك.</small></label><select id="VOICE_LOCK"><option value="lenient">متساهل</option><option value="normal">عادي</option><option value="strict">صارم</option><option value="off">موقوف</option></select></div>
+          <div class="row"><span class="lab">مسح المحادثة<small class="more">ينسى ما دار بينكما الآن. ما طلبت منه أن يتذكره يبقى.</small></span><button class="btn small" id="clear" type="button">مسح</button></div>
+        </div>
+      </section>
+
+      <section class="card side" data-on="home about">
+        <h2 data-icon="info"><span>عن جارفيس<small>النسخة والتحديثات</small></span></h2>
+        <div class="about"><div><span class="latin" id="ver"></span><p id="built"></p></div><hr><div><button class="btn small" id="update" type="button">ابحث عن تحديث</button><p id="ustatus" role="status"></p></div></div>
+        <div class="show bare" aria-hidden="true"><div class="orb"><img src="ui/orb-ring.webp" alt=""><img src="ui/orb-disc.webp" alt=""><img src="ui/orb-core.webp" alt=""></div></div>
+      </section>
+      <section class="card wide" data-on="about">
+        <h2 data-icon="spark"><span>الجديد في هذه النسخة</span></h2>
+        <div class="rows" id="news"></div>
+      </section>
+    </div>
+  </main>
+</form>
+
+<footer><button class="btn" id="defaults" type="button" data-icon="reset">استعادة الافتراضي</button><p id="msg" role="status"></p><button class="btn" data-win="close" type="button">إلغاء</button><button class="btn main" id="save" form="form" data-icon="check">تطبيق</button></footer>
+<script src="ui/common.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -8,10 +8,13 @@ export class Audio {
   async unlock() { // المتصفح لا يسمح بالصوت إلا بعد نقرة أو ضغطة مفتاح
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
-      this.out = this.analyser(1024, 0.6); this.out.connect(this.ctx.destination);
+      this.out = this.analyser(1024, 0.6); this.gain = this.ctx.createGain(); this.gain.gain.value = this.volume ?? 1;
+      this.out.connect(this.gain).connect(this.ctx.destination);
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
   }
+
+  setVolume(v) { this.volume = v; if (this.gain) this.gain.gain.value = v; }
 
   analyser(size, smooth) {
     const a = this.ctx.createAnalyser(); a.fftSize = size; a.smoothingTimeConstant = smooth;

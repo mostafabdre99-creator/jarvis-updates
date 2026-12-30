@@ -1,6 +1,7 @@
 // الحبّاية: تنزل من حافة الشاشة عند النداء، وتتمدد مع الكلام، وتعود إلى الحافة بعده. الحركة كلها بنوابض، فتبقى متصلة لو تغيّر الهدف في منتصفها.
 const $ = (id) => document.getElementById(id);
-const pill = $('pill'), words = $('words'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pill = $('pill'), words = $('words'), system = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let calm = system;
 const TOP = 14, SEED = { w: 96, h: 10, y: -14 };
 
 class Spring {
@@ -148,6 +149,7 @@ export const on = {
   ask(m) { asking = true; show(); document.body.classList.add('asking'); say(m.text, 'jarvis'); fit(); },
   answered() { asking = false; document.body.classList.remove('asking'); shownText = null; say(NAMES.thinking, 'jarvis'); },
   close() { hide(0); },
+  look(m) { document.documentElement.style.zoom = m.scale; calm = m.calm || system; },
 };
 $('yes').onclick = () => window.hud?.answer(true);
 $('no').onclick = () => window.hud?.answer(false);

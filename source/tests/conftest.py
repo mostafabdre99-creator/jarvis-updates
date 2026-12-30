@@ -10,7 +10,7 @@ import websockets
 
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
-from backend import local_voice, voice
+from backend import arabic_voice, local_voice, voice
 from backend import session as session_module
 from backend.app import Core, create_app
 from backend.config import Settings
@@ -113,6 +113,8 @@ async def make(mock, tmp_path, monkeypatch):
         return tone(0.3)
     monkeypatch.setattr(voice, "edge", edge)
     monkeypatch.setattr(local_voice, "synth", windows)
+    monkeypatch.setattr(arabic_voice, "synth", lambda text, speed="normal": mock.local_voice(text))
+    monkeypatch.setattr(arabic_voice, "ready", lambda: True)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))

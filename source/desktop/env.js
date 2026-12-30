@@ -4,7 +4,10 @@ const path = require('path');
 
 const FIELDS = {
   GROQ_API_KEY: { secret: true }, GEMINI_API_KEY: { secret: true }, NVIDIA_API_KEY: { secret: true },
-  CUSTOM_BASE_URL: {}, CUSTOM_API_KEY: { secret: true }, CUSTOM_MODEL: {}, VOICE_GENDER: { def: 'male' }, VOICE_SPEED: { def: 'normal' }, PILL: { def: '1' },
+  CUSTOM_BASE_URL: {}, CUSTOM_API_KEY: { secret: true }, CUSTOM_MODEL: {}, VOICE_GENDER: { def: 'male' }, VOICE_SPEED: { def: 'normal' }, VOICE_SOURCE: { def: 'auto' }, PILL: { def: '1' },
+  // ما يلي يخص النافذة وحدها، فلا يعيد تشغيل المحرك
+  PILL_OPACITY: { def: '100', shell: true }, PILL_SCALE: { def: '100', shell: true }, VOICE_VOLUME: { def: '100', shell: true }, AUTOSTART: { def: '0', shell: true },
+  TRAY: { def: '0', shell: true }, PERF: { def: 'balanced', shell: true }, CALM: { def: '0', shell: true },
   GOOGLE_CALENDAR_ICS: { secret: true }, GMAIL_ADDRESS: {}, GMAIL_APP_PASSWORD: { secret: true }, TELEGRAM_BOT_TOKEN: { secret: true },
   USER_TITLE: { def: 'سيدي' }, DEFAULT_CITY: { def: 'Alexandria' },
   AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {},
@@ -56,4 +59,9 @@ function migrate(file) {
   if (fs.existsSync(file) && !/SETTINGS_VERSION="3"/.test(fs.readFileSync(file, 'utf8'))) write(file, {});
 }
 
-module.exports = { migrate, FIELDS, read, write, publicView };
+const PERSONAL = ['USER_TITLE', 'DEFAULT_CITY'];
+const defaults = () => Object.fromEntries(Object.entries(FIELDS).filter(([k, f]) => f.def && !PERSONAL.includes(k)).map(([k, f]) => [k, f.def]));
+// هل تغيّر ما يقرؤه المحرك؟
+const engineChanged = (a, b) => Object.entries(FIELDS).some(([k, f]) => !f.shell && !['PILL', 'AUTO_LISTEN'].includes(k) && (a[k] || '') !== (b[k] || ''));
+
+module.exports = { defaults, engineChanged, migrate, FIELDS, read, write, publicView };

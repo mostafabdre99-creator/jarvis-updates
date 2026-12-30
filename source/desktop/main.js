@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ip
 const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 const env = require('./env');
 
@@ -25,7 +26,7 @@ function revertTrial() {
   return true;
 }
 
-let win, settings, tray, server, port, quitting = false, updating = false, crashes = 0;
+let win, settings, popup, popupData, tray, server, port, quitting = false, updating = false, crashes = 0;
 const origin = () => `http://127.0.0.1:${port}`;
 
 const freePort = () => new Promise((ok, fail) => {
@@ -84,6 +85,7 @@ async function loadMain() {
   }
   const listen = env.read(ENV_FILE).AUTO_LISTEN === '1' ? '&listen=1' : '';
   await win?.loadURL(`${origin()}/?app=1${listen}`);
+  applyLook();
   if (!pill) createPill(); else { pillReady = false; pill.loadURL(`${origin()}/pill.html`).catch(() => {}); }
   return true;
 }
@@ -97,20 +99,32 @@ function createWindow() {
     webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, preload: path.join(__dirname, 'main-preload.js') },
   });
   harden(win);
-  win.once('ready-to-show', () => win?.show());
+  win.once('ready-to-show', () => { if (process.argv.includes('--hidden')) win?.minimize(); else win?.show(); }); // بدأ مع Windows: لا نقاطع
   win.loadURL('about:blank'); // نافذة داكنة فورًا، ثم الواجهة عند جاهزية المحرك
   win.webContents.on('context-menu', (_e, p) => { if (!p.isEditable) menu().popup({ window: win }); });
   // زر الإغلاق يصغّر: جارفيس يبقى سامعًا. الخروج الكامل من القائمة أو أيقونته بجانب الساعة
   win.on('close', (e) => {
     if (quitting || updating) return;
     e.preventDefault();
-    win.minimize();
+    if (tray && env.read(ENV_FILE).TRAY === '1') win.hide(); else win.minimize();
     explainClose();
   });
   for (const ev of ['query-session-end', 'session-end']) win.on(ev, () => { quitting = true; }); // لا نعطل إيقاف Windows
   win.on('closed', () => { win = null; app.quit(); });
   win.on('page-title-updated', (e) => e.preventDefault());
-  for (const ev of ['restore', 'show', 'focus']) win.on(ev, () => { if (!win.isMinimized()) hud({ type: 'close' }); });
+  for (const ev of ['restore', 'show', 'focus']) win.on(ev, () => { if (!away()) hud({ type: 'close' }); });
+}
+
+const away = () => win.isMinimized() || !win.isVisible();
+
+// إعدادات الشكل تُطبق فورًا، دون إعادة تشغيل المحرك
+function applyLook() {
+  const v = env.read(ENV_FILE), num = (k, lo, hi) => Math.min(hi, Math.max(lo, Number(v[k]) || 100));
+  look = { opacity: num('PILL_OPACITY', 40, 100) / 100, scale: num('PILL_SCALE', 80, 140) / 100 };
+  const prefs = JSON.stringify({ volume: num('VOICE_VOLUME', 10, 150) / 100, saver: v.PERF === 'saver', calm: v.CALM === '1' });
+  win?.webContents.executeJavaScript(`window.jarvisPrefs?.(${prefs})`, true).catch(() => {});
+  pill?.setOpacity(look.opacity);
+  hud({ type: 'look', scale: look.scale, calm: v.CALM === '1' });
 }
 
 const TOLD_FILE = path.join(HOME, 'told-close.txt');
@@ -121,7 +135,7 @@ function explainClose() { // مرة واحدة فقط
 }
 
 // ---------- الحبّاية أعلى الشاشة: تظهر حين تناديه والنافذة مصغّرة ----------
-let pill, pillReady = false, asked = false;
+let pill, pillReady = false, asked = false, look = { opacity: 1, scale: 1 };
 const HUD = { width: 640, height: 200 };
 const hud = (data) => { if (pillReady && pill && !pill.isDestroyed()) pill.webContents.send('hud', data); };
 
@@ -140,7 +154,7 @@ function createPill() {
   pill.loadURL(`${origin()}/pill.html`).catch(() => {});
 }
 
-ipcMain.on('hud:ready', (e) => { if (pill && e.sender === pill.webContents) pillReady = true; });
+ipcMain.on('hud:ready', (e) => { if (pill && e.sender === pill.webContents) { pillReady = true; applyLook(); } });
 ipcMain.on('hud:gone', (e) => { if (pill && e.sender === pill.webContents) pill.hide(); });
 ipcMain.on('hud:answer', (e, yes) => {
   if (!pill || e.sender !== pill.webContents || !asked) return;
@@ -151,37 +165,55 @@ ipcMain.on('hud:data', (e, m) => {
   if (!win || e.sender !== win.webContents || !m || typeof m !== 'object') return;
   if (m.type === 'state') muted = m.quiet === true || env.read(ENV_FILE).PILL !== '1';
   if (m.type === 'ask' || m.type === 'answered') { asked = m.type === 'ask'; pill?.setIgnoreMouseEvents(!asked); }
-  if (!pillReady || !win.isMinimized() || (muted && m.type !== 'ask')) return;
+  if (!pillReady || !away() || (muted && m.type !== 'ask')) return;
   if (!pill.isVisible() && ((m.type === 'state' && m.state !== 'idle') || m.type === 'ask')) {
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    pill.setBounds({ x: Math.round(a.x + (a.width - HUD.width) / 2), y: a.y, ...HUD });
+    const width = Math.round(HUD.width * look.scale), height = Math.round(HUD.height * look.scale);
+    pill.setBounds({ x: Math.round(a.x + (a.width - width) / 2), y: a.y, width, height });
     pill.showInactive();
   }
   if (pill.isVisible()) hud(m);
 });
 
-function openSettings() {
-  if (settings) { settings.focus(); return; }
-  settings = new BrowserWindow({
-    width: 620, height: 740, useContentSize: true, resizable: false, minimizable: false, maximizable: false,
-    title: 'إعدادات Jarvis', icon: ICON, backgroundColor: '#12151e', autoHideMenuBar: true, parent: win || undefined,
+// نافذة بلا إطار Windows، بشكل الواجهة نفسها
+function panel(file, width, ratio, title) {
+  const area = screen.getPrimaryDisplay().workAreaSize, w = Math.round(Math.min(width, area.width * 0.94, area.height * 0.94 * ratio));
+  const p = new BrowserWindow({
+    width: w, height: Math.round(w / ratio), minWidth: Math.min(w, 900), frame: false, show: false, fullscreenable: false,
+    title, icon: ICON, backgroundColor: '#070709',
     webPreferences: { spellcheck: false, sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
-  settings.removeMenu();
-  harden(settings);
-  settings.loadFile(path.join(__dirname, 'settings.html'));
+  p.removeMenu();
+  harden(p);
+  p.once('ready-to-show', () => p.show());
+  p.loadFile(path.join(__dirname, file));
+  return p;
+}
+
+function openSettings() {
+  if (settings) { if (settings.isMinimized()) settings.restore(); settings.focus(); return; }
+  settings = panel('settings.html', 1520, 1678 / 937, 'إعدادات Jarvis');
   settings.on('closed', () => { settings = null; });
 }
 
+function showUpdate(data) {
+  popupData = { calm: env.read(ENV_FILE).CALM === '1', ...data };
+  if (popup) { popup.reload(); popup.focus(); return; }
+  popup = panel('update.html', 900, 1.62, 'تحديث Jarvis');
+  popup.setResizable(false);
+  popup.on('closed', () => { popup = null; });
+}
+
+function front() { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+
 function activate() {
   if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
+  front();
   win.webContents.executeJavaScript('window.jarvisActivate?.()', true).catch(() => {});
 }
 
 // ---------- التحديث ----------
-const tell = (data) => settings?.webContents.send('update:status', data);
+const tell = (data) => { for (const w of [settings, popup]) w?.webContents.send('update:status', data); };
 
 async function installUpdate(found) {
   if (updating) return;
@@ -196,7 +228,7 @@ async function installUpdate(found) {
     updating = false;
     win?.setProgressBar(-1);
     tell({ error: e.message });
-    if (!settings) dialog.showErrorBox('Jarvis', e.message);
+    if (!settings && !popup) dialog.showErrorBox('Jarvis', e.message);
   }
 }
 
@@ -204,17 +236,20 @@ async function offerUpdate() { // فحص هادئ عند التشغيل: لا ر
   let found;
   try { found = await updater.check(); } catch { return; }
   if (!found.available || !win) return;
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'info', title: 'Jarvis', message: `تحديث جديد متاح: ${found.version}`, detail: found.notes,
-    buttons: ['حدّث الآن', 'لاحقًا'], defaultId: 0, cancelId: 1, noLink: true,
-  });
-  if (response === 0) installUpdate(found);
+  offer(found);
+}
+
+let offered = null;
+function offer(found) {
+  offered = found;
+  const sizes = new Map(updater.plan(found.manifest).write.map((f) => [f.sha256, f.size]));
+  showUpdate({ mode: 'offer', version: found.version, current: found.current, notes: found.notes, size: [...sizes.values()].reduce((a, b) => a + b, 0) });
 }
 
 function updateResult() {
-  const r = global.jarvisUpdateResult;
-  if (r?.updated) dialog.showMessageBox(win, { type: 'info', title: 'Jarvis', message: `تم التحديث إلى ${r.updated}`, buttons: ['حسنًا'] });
-  else if (r?.rolledBack) dialog.showMessageBox(win, { type: 'warning', title: 'Jarvis', message: `لم تعمل النسخة ${r.rolledBack}، فرجعت إلى النسخة السابقة.`, buttons: ['حسنًا'] });
+  const r = global.jarvisUpdateResult, now = updater.installed;
+  if (r?.updated) showUpdate({ mode: 'done', version: now.version, notes: now.notes });
+  else if (r?.rolledBack) showUpdate({ mode: 'back', version: now.version, failed: r.rolledBack });
   return Boolean(r?.updated || r?.rolledBack);
 }
 
@@ -233,15 +268,36 @@ const menu = () => Menu.buildFromTemplate([
 
 function fromSettings(e) { return settings && e.sender === settings.webContents; }
 ipcMain.handle('settings:get', (e) => (fromSettings(e) ? env.publicView(ENV_FILE) : null));
+ipcMain.handle('settings:defaults', (e) => (fromSettings(e) ? env.defaults() : null));
 ipcMain.handle('settings:save', async (e, values) => {
-  if (!fromSettings(e) || !values || typeof values !== 'object') return false;
-  env.write(ENV_FILE, values);
-  await stopServer();
-  crashes = 0;
-  startServer();
-  settings?.close();
-  await loadMain();
-  return true;
+  if (!fromSettings(e) || !values || typeof values !== 'object') return null;
+  const old = env.read(ENV_FILE), now = env.write(ENV_FILE, values);
+  if (old.AUTOSTART !== now.AUTOSTART && app.isPackaged) app.setLoginItemSettings({ openAtLogin: now.AUTOSTART === '1', path: process.execPath, args: ['--hidden'] });
+  if (env.engineChanged(old, now)) {
+    await stopServer();
+    crashes = 0;
+    startServer();
+    if (!(await loadMain())) return null;
+  } else if (old.AUTO_LISTEN !== now.AUTO_LISTEN) await loadMain();
+  else applyLook();
+  return env.publicView(ENV_FILE);
+});
+
+// أفعال تمر بصفحة الواجهة، لأن المحرك لا يقبل الأوامر إلا منها
+const inMain = (code) => (win ? win.webContents.executeJavaScript(code, true).catch(() => null) : null);
+ipcMain.handle('volume', (e, level) => (fromSettings(e) ? inMain(`window.jarvisVolume?.(${Number.isFinite(level) ? Math.min(100, Math.max(0, Math.round(level))) : 'null'})`) : null));
+ipcMain.handle('chat:clear', (e) => (fromSettings(e) ? inMain('window.jarvisClear?.()') : null));
+const cpuTimes = () => os.cpus().reduce((a, c) => { for (const [k, t] of Object.entries(c.times)) { a.all += t; if (k === 'idle') a.idle += t; } return a; }, { all: 0, idle: 0 });
+let cpuLast = cpuTimes();
+ipcMain.handle('stats', (e) => {
+  if (!fromSettings(e)) return null;
+  const now = cpuTimes(), all = now.all - cpuLast.all, idle = now.idle - cpuLast.idle;
+  cpuLast = now;
+  return { cpu: all ? 100 * (1 - idle / all) : 0, ram: 100 * (1 - os.freemem() / os.totalmem()) };
+});
+ipcMain.handle('win', (e, action) => {
+  const w = [settings, popup].find((x) => x && x.webContents === e.sender);
+  if (action === 'close') w?.close(); else if (action === 'min') w?.minimize(); else if (action === 'max') { if (w?.isMaximized()) w.unmaximize(); else w?.maximize(); }
 });
 
 const PRINT_FILE = path.join(HOME, 'data', 'voiceprint.npy');
@@ -249,7 +305,7 @@ ipcMain.handle('voice:state', (e) => (fromSettings(e) ? fs.existsSync(PRINT_FILE
 ipcMain.handle('voice:run', async (e, action) => {
   if (!fromSettings(e) || !win || !['enroll', 'forget'].includes(action)) return false;
   await win.webContents.executeJavaScript(`window.jarvisVoice?.('${action}')`, true).catch(() => {});
-  if (action === 'enroll') { settings?.close(); win?.focus(); }
+  if (action === 'enroll') { settings?.close(); front(); }
   return true;
 });
 
@@ -261,19 +317,28 @@ ipcMain.handle('phone:forget', async (e) => {
 
 ipcMain.handle('speed:run', async (e) => {
   if (!fromSettings(e) || !win) return false;
-  settings?.close(); win.focus();
+  settings?.close(); front();
   await win.webContents.executeJavaScript('window.jarvisSpeed?.()', true).catch(() => {});
   return true;
 });
 
-ipcMain.handle('update:info', (e) => (fromSettings(e) ? updater.installed.version : null));
+ipcMain.handle('update:info', (e) => {
+  if (!fromSettings(e)) return null;
+  const { version, notes } = updater.installed;
+  let date = '';
+  try { date = fs.statSync(updater.baselineFile).mtime.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' }); } catch { /* نسخة تطوير */ }
+  return { version, notes, date };
+});
+ipcMain.handle('update:popup', (e) => (popup && e.sender === popup.webContents ? popupData : null));
+ipcMain.handle('update:install', (e) => { if (popup && e.sender === popup.webContents && offered) installUpdate(offered); });
 ipcMain.handle('update:run', async (e) => {
-  if (!fromSettings(e) || updating) return null;
+  if (!fromSettings(e)) return null;
+  if (updating) return { text: 'التحديث يُنزَّل الآن.' };
   try {
     const found = await updater.check();
-    if (!found.available) return { text: `عندك أحدث نسخة (${found.current}).` };
-    installUpdate(found);
-    return { text: `جارٍ تنزيل النسخة ${found.version}…` };
+    if (!found.available) return { text: 'عندك أحدث نسخة.' };
+    offer(found);
+    return { text: `النسخة ${found.version} متاحة.` };
   } catch (err) { return { error: err.message }; }
 });
 

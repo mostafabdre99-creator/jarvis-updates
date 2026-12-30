@@ -118,6 +118,7 @@ export class Effects {
     this.last = performance.now();
     const tick = (now) => {
       this.raf = requestAnimationFrame(tick);
+      if (this.saver && now - this.last < 30) return; // وضع التوفير: 30 إطارًا في الثانية
       const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
       this.step(dt); this.draw();
     };

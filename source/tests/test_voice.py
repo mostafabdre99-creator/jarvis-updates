@@ -175,3 +175,50 @@ async def test_silent_microsoft_voice_does_not_hold_the_reply(make, mock, monkey
     t, names = time.perf_counter(), []
     assert [p async for p in connect.core.voice.speak("جملة جديدة لم تُحفظ", names.append)]
     assert time.perf_counter() - t < 1.5 and names == ["windows"] and not connect.core.voice.good
+
+
+async def test_arabic_voice_on_the_device_replaces_a_stuck_service(make, mock):
+    from .mock_services import tone
+    mock.edge_down, mock.windows_voice, mock.default_reply = True, False, THREE
+    said = []
+    mock.local_voice = lambda text: said.append(text) or tone(0.3)
+    connect = await make()
+    c = await connect()
+    await ask(c)
+    assert sorted(" ".join(said).split()) == sorted(THREE.split()) and not mock.gemini_said
+
+
+async def test_device_voice_only_never_asks_the_internet(make, mock):
+    from .mock_services import tone
+    mock.local_voice = lambda text: tone(0.3)
+    c = await (await make(voice_source="local"))()
+    await ask(c)
+    assert not mock.spoken
+
+
+def test_arabic_voice_speaks_and_reads_without_case_endings():
+    from backend import arabic_voice as v
+    pytest.importorskip("espeakng_loader")
+    engine = v._Voice()
+    marked = engine.tashkeel("خفضت الصوت.")
+    assert marked.endswith("ت.") and any(m in marked for m in v.MARKS) and "دِلْوَقْتي" in engine.tashkeel("الساعة دلوقتي خمسة")
+    pcm = engine.speak("فتحت لك يوتيوب، والصوت 50 في المية.", "normal")
+    assert 1.5 < len(pcm) / 48000 < 7 and engine.speak("", "normal") == b"" and engine.speak("...", "normal") == b""
+
+
+async def test_settings_volume_and_clear_need_our_page(make, mock, monkeypatch):
+    import httpx
+    from backend import app as app_module
+    monkeypatch.setattr(app_module, "set_volume", lambda level=None: 40 if level is None else level)
+    core = (await make()).core
+    core.conversation.messages.append({"role": "user", "content": "سر"})
+    app = app_module.create_app(core.settings) if not hasattr(core, "app") else core.app
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://127.0.0.1") as h:
+        ours = {"origin": "http://127.0.0.1"}
+        assert (await h.post("/api/volume", json={}, headers=ours)).json() == {"level": 40}
+        assert (await h.post("/api/volume", json={"level": 70}, headers=ours)).json() == {"level": 70}
+        assert (await h.post("/api/volume", json={"level": 700}, headers=ours)).status_code == 422
+        for url in ("/api/volume", "/api/clear"):
+            assert (await h.post(url, json={}, headers={"origin": "https://evil.example"})).status_code == 403
+        app.state.core.conversation.messages.append({"role": "user", "content": "سر"})
+        assert (await h.post("/api/clear", headers=ours)).status_code == 200 and not app.state.core.conversation.messages

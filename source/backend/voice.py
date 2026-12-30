@@ -1,7 +1,7 @@
 """صوت المساعد: أصوات Microsoft Edge العصبية، مجانية وبلا مفتاح. نص الجملة وحده يُرسل.
 
-الخدمة أحيانًا تقبل الاتصال ولا ترسل صوتًا، خاصة مع كثرة الطلبات. لذلك: محاولة ثانية، ثم صوت Windows المثبت
-على الجهاز، ثم صوت Gemini. المهم ألا يصمت.
+الخدمة أحيانًا تقبل الاتصال ولا ترسل صوتًا، لدقائق أو ساعات. لذلك: صوت عربي يعمل على الجهاز نفسه، وصوت Windows
+للإنجليزية، ثم صوت Gemini. المهم ألا يصمت.
 """
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ import asyncio
 import base64
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import local_voice
+from . import arabic_voice, local_voice
 from .errors import ServiceError
 from .text import is_arabic
 
@@ -20,6 +21,7 @@ log = logging.getLogger("jarvis.voice")
 SAMPLE_RATE = 24000
 VOICES = {"male": {"ar": "ar-EG-ShakirNeural", "en": "en-GB-RyanNeural"}, "female": {"ar": "ar-EG-SalmaNeural", "en": "en-GB-SoniaNeural"}}
 SPEEDS = {"calm": "-4%", "normal": "+4%", "fast": "+18%"}
+_local = ThreadPoolExecutor(1, thread_name_prefix="voice-ar")   # المكتبة لا تعمل من خيطين معًا
 style = {"gender": "male", "speed": "normal"}   # من الإعدادات، يضبطها Core عند البدء
 QUIET = 330          # نحو 1% من أعلى قيمة
 
@@ -53,7 +55,7 @@ FIRST = 14                  # إطارات قبل أول صوت، نحو ثلث 
 HEDGE = 1.4                 # إن لم يصل شيء خلالها نفتح محاولة ثانية بالتوازي
 
 GIVE_UP = 4.0
-SPARE_AFTER = 1.8           # بعدها يبدأ صوت آخر معه، ونأخذ الأسبق بدل الصمت
+SPARE_AFTER = 1.4           # بعدها يبدأ صوت آخر معه، ونأخذ الأسبق بدل الصمت
 RATE_LIMITED = 600.0
 
 
@@ -165,15 +167,15 @@ class Voice:
 
     @property
     def good(self) -> bool:
-        return time.monotonic() >= self.edge_after
+        return self.s.voice_source != "local" and time.monotonic() >= self.edge_after
 
     def _edge_failed(self) -> None:
         self.fails += 1
-        self.edge_after = time.monotonic() + min(300, 45 * self.fails)   # نعطي الخدمة وقتًا بدل أن نزيد الضغط عليها
+        self.edge_after = time.monotonic() + min(1800, 60 * 2 ** min(self.fails - 1, 6))   # نعطي الخدمة وقتًا بدل أن نزيد الضغط عليها
 
     async def speak(self, text: str, on_source=lambda s: None):
         """PCM متدفق. يرمي ServiceError فقط إن تعذرت كل الأصوات."""
-        if self.phrases and (saved := self.phrases.get(text)):
+        if self.s.voice_source != "local" and self.phrases and (saved := self.phrases.get(text)):
             on_source("cache")
             yield saved
             return
@@ -214,10 +216,21 @@ class Voice:
         yield pcm
 
     async def _spare(self, text: str) -> tuple[str, bytes]:
+        if is_arabic(text):
+            try:
+                if pcm := trim(await asyncio.get_running_loop().run_in_executor(_local, arabic_voice.synth, text, style["speed"])):
+                    return "local", pcm
+            except Exception as e:
+                log.warning("الصوت العربي المحلي: %s", type(e).__name__)
         try:
             return "windows", trim(await asyncio.wait_for(local_voice.synth(text, "ar" if is_arabic(text) else "en"), 10))
         except (ServiceError, asyncio.TimeoutError):
             return "gemini", trim(await self._gemini(text))
+
+    async def prepare(self) -> None:
+        """يحمّل الصوت المحلي قبل الحاجة إليه."""
+        ok = await asyncio.get_running_loop().run_in_executor(_local, arabic_voice.ready)
+        log.info("الصوت العربي على الجهاز: %s", "جاهز" if ok else "غير متاح")
 
     async def _gemini(self, text: str) -> bytes:
         failed = ServiceError("الصوت", "تعذر تشغيل الصوت الآن.")

@@ -38,6 +38,7 @@ class Settings:
     wake_sensitivity: str = "normal"
     voice_gender: str = "male"
     voice_speed: str = "normal"
+    voice_source: str = "auto"       # local: صوت الجهاز فقط
     speech_language: str = "auto"   # تلقائي بين العربية والإنجليزية. ar أو en للاختبار فقط
     voice_lock: str = "normal"
     brief_time: str = ""
@@ -86,6 +87,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         default_city=get("DEFAULT_CITY"),
         voice_gender=get("VOICE_GENDER", "male"),
         voice_speed=get("VOICE_SPEED", "normal"),
+        voice_source=get("VOICE_SOURCE", "auto"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",

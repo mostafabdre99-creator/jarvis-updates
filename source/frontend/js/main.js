@@ -175,6 +175,10 @@ function assistant() {
     else if (await micOn()) socket.send('enroll');
   };
   window.jarvisAnswer = (yes) => { if (confirmId) $(yes ? 'yes' : 'no').click(); };
+  // من شاشة الإعدادات
+  window.jarvisPrefs = (p) => { audio.setVolume(p.volume); effects.saver = p.saver; effects.reduced = p.calm ? { matches: true } : matchMedia('(prefers-reduced-motion: reduce)'); };
+  window.jarvisVolume = async (level) => { const r = await fetch('/api/volume', { method: 'POST', body: JSON.stringify({ level }) }); return r.ok ? (await r.json()).level : null; };
+  window.jarvisClear = async () => (await fetch('/api/clear', { method: 'POST' })).ok;
   window.jarvisForgetPhone = () => socket.send('forget_phone');
   window.jarvisSpeed = () => socket.send('speedtest');
   if (query.has('app')) audio.unlock();
