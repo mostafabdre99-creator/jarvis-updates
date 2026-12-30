@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import tabs
 from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
@@ -26,6 +27,7 @@ from .groq_client import GroqClient
 from .phrases import Phrases
 from .registry import Registry
 from .session import Session
+from .speech import Health
 from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
 
@@ -45,7 +47,8 @@ class Core:
         self.registry = Registry.discover()
         home = Path(settings.db_path).parent
         self.apps, self.files = AppIndex(home), FileIndex(home)
-        self.phrases = Phrases(settings, self.fish, home)
+        self.health = Health()   # سرعة Fish الآن
+        self.phrases = Phrases(settings, self.fish, home, self.health)
         self.conversation = Conversation(settings, self.db)
         self.issues = static_issues(settings)
         self.wake_model = load_wake_model()
@@ -60,6 +63,19 @@ class Core:
     @property
     def tts_ready(self) -> bool:
         return self.settings.tts_configured and time.monotonic() >= self._tts_off_until
+
+    @property
+    def can_speak(self) -> bool:
+        return self.tts_ready or self.settings.backup_voice
+
+    @staticmethod
+    def here() -> str | None:
+        """الموقع المفتوح أمام المستخدم، ليكون البحث فيه لا في صفحة جديدة."""
+        try:
+            return tabs.current_site()
+        except Exception:
+            log.warning("تعذرت معرفة الموقع المفتوح", exc_info=True)
+            return None
 
     def knows_app(self, name: str) -> bool:
         """هل الاسم برنامج أو لعبة مثبتة بوضوح؟ عندها ننفذ دون الرجوع إلى النموذج."""
@@ -78,9 +94,8 @@ class Core:
             await asyncio.sleep(REFRESH)
 
     async def warm_voice(self) -> None:
-        await asyncio.sleep(6)
-        if self.tts_ready:
-            await self.phrases.warm(lambda: bool(self.session and not self.session.available()))
+        await asyncio.sleep(4)
+        await self.phrases.run(lambda: bool(self.session and not self.session.available()), lambda: self.tts_ready)
 
     def disable_tts(self, seconds: float) -> None:
         self._tts_off_until = time.monotonic() + seconds

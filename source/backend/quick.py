@@ -76,8 +76,27 @@ def _web_search(query: str, place: str) -> Quick:
 _JOIN = re.compile(r"\s*(?:،|,)?\s+(?:ثم|وبعدين|وبعدها|و(?=(?:افتح|شغل|وطي|علي|اخفض|ارفع|زود|اكتم|كتم|دور|ابحث|قفل|خلي|هات|وقف)))\s*")
 
 
-def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False) -> list[Quick] | None:
-    """أمر واحد أو عدة أوامر: "افتح بريف ودور على كذا ووطي الصوت". كلها مفهومة، أو نترك الجملة للنموذج."""
+_NEW_TAB = re.compile(r" (?:في|ب|علي|in)? ?(?:a )?(?:(?:صفحه|تبويب|تاب|نافذه) (?:جديده|جديد|تانيه|تاني)|new (?:tab|page))(?= |$)")
+_HERE = re.compile(r" (?:هنا|في نفس (?:الصفحه|المكان|التبويب|الموقع)|في (?:الصفحه|الموقع) (?:دي|ده|دا)|here|on this (?:page|site))(?= |$)")
+
+
+def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here: Callable[[], str | None] = lambda: None) -> list[Quick] | None:
+    """أمر واحد أو عدة أوامر: "افتح بريف ودور على كذا ووطي الصوت". كلها مفهومة، أو نترك الجملة للنموذج.
+
+    here: الموقع المفتوح أمام المستخدم الآن. "ابحث عن كذا" دون مكان تعني البحث فيه.
+    """
+    plain = normalize(text)
+    if _NEW_TAB.search(plain):
+        out = match_all(_NEW_TAB.sub("", plain), find_app)
+        for q in out or []:
+            if q.tool == "open_item":
+                q.args["new_tab"] = True
+        return out if out and any(q.tool == "open_item" for q in out) else None
+    if m := re.fullmatch(rf"{_SEARCH}(?: لي)? (?:علي|عن|for) (.+)", _HERE.sub("", plain)):
+        if not match(plain, find_app) and not _JOIN.search(plain) and not re.search(r" (?:ملف|فولدر|مجلد) | (?:الجهاز|جهازي|الكمبيوتر|ملفاتي)$|^(?:ملف|فولدر|مجلد) ", f" {m[1]}"):
+            site = here()
+            if site and "search" in web.SITES.get(site, {}):
+                return [Quick("open_item", {"name": site, "search": m[1]})]
     if one := match(text, find_app):
         return [one]
     parts = [p for p in _JOIN.split(normalize(text)) if p.strip()]

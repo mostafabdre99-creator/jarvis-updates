@@ -15,19 +15,21 @@ from .errors import ServiceError, describe, parse_retry_after, with_retry
 
 log = logging.getLogger("jarvis.fish")
 SAMPLE_RATE = 24000
+FREE = ("s3-pro-free", "s2.1-pro-free")   # المجانيان مستقلان في السرعة، فنستخدم الأسرع
 
 
 class FishClient:
     def __init__(self, s: Settings, http: httpx.AsyncClient):
         self.s, self.http = s, http
+        self.model = s.fish_tts_model
 
     @property
     def headers(self) -> dict:
-        return {"Authorization": f"Bearer {self.s.fish_api_key}", "model": self.s.fish_tts_model}
+        return {"Authorization": f"Bearer {self.s.fish_api_key}", "model": self.model}
 
     def request(self, text: str = "") -> dict:
         # الخطة المجانية لا تدعم low
-        latency = "balanced" if self.s.fish_tts_model.endswith("-free") else "low"
+        latency = "balanced" if self.model.endswith("-free") else "low"
         return {"text": text, "reference_id": self.s.fish_voice_id, "format": "pcm",
                 "sample_rate": SAMPLE_RATE, "latency": latency}
 
@@ -111,7 +113,7 @@ class SpeechStream:
     async def _run_ws(self, sent: list[str]) -> None:
         try:
             ws = await websockets.connect(self.client.s.fish_ws_url, additional_headers=self.client.headers,
-                                          open_timeout=5, max_size=None)
+                                          open_timeout=5, close_timeout=0.3, max_size=None)
         except InvalidStatus as e:
             code = e.response.status_code
             raise ServiceError("Fish Audio", describe("Fish Audio", code), code) from e

@@ -5,7 +5,7 @@
 import sys
 
 from backend import apps as apps_module
-from backend import results, web
+from backend import results, tabs, web
 from backend.names import rank
 from backend.registry import ToolError, tool
 from backend.text import normalize
@@ -23,6 +23,18 @@ def pick(ctx, name):
     if top >= SURE and (len(near) == 1 or top >= 0.995 or top - found[1][0] >= CLOSE):
         return found[0][1], []
     return None, near[:4]
+
+
+def visit(site, url, browser, new_tab, navigate=True):
+    """يستخدم تبويب الموقع المفتوح إن وُجد، وإلا يفتح تبويبًا جديدًا."""
+    if not new_tab:
+        try:
+            if tabs.reuse(site, url, browser, navigate):
+                return True
+        except Exception:
+            tabs.log.warning("تعذر استخدام التبويب المفتوح، أفتح تبويبًا جديدًا", exc_info=True)
+    web.open_url(url, browser)
+    return False
 
 
 def _confirm(ctx, args):
@@ -47,20 +59,22 @@ def _say(args, r, ar):
       "English name when you recognise it (ماين كرفت -> Minecraft).",
       {"name": {"type": "string", "description": "app, game or site name"},
        "site": {"type": "boolean", "description": "true for a website"},
+       "new_tab": {"type": "boolean", "description": "true only if the user asked for a new tab or page"},
        "search": {"type": "string", "description": "text to search on that site, or on Google if name is a browser"},
        "browser": {"type": "string", "enum": ["brave", "chrome", "edge", "firefox"], "description": "only if the user named one"}},
       ["name"], confirm=_confirm, say=_say)
-def open_item(ctx, name, site=False, search="", browser=None):
+def open_item(ctx, name, site=False, search="", browser=None, new_tab=False):
     key = normalize(name)
     known, as_browser = web.SITE_NAMES.get(key), web.BROWSER_NAMES.get(key)
     if search:
         target = known if known and "search" in web.SITES[known] else None
-        web.open_url(web.search_url(search if target or not known or as_browser else f"{name} {search}", target), browser or as_browser)
-        return {"searched": search, "on": target or "google"}
+        url = web.search_url(search if target or not known or as_browser else f"{name} {search}", target)
+        same = visit(target or "google", url, browser or as_browser, new_tab)
+        return {"searched": search, "on": target or "google", "same_tab": same}
     app, choices = (None, []) if site else pick(ctx, name)
     if known and (site or not app):
-        web.open_url(web.SITES[known]["url"], browser)
-        return {"opened": name, "kind": "site"}
+        same = visit(known, web.SITES[known]["url"], browser, new_tab, navigate=False)
+        return {"opened": name, "kind": "site", "same_tab": same}
     if as_browser and web.open_browser(as_browser):
         return {"opened": name, "kind": "app"}
     if app:

@@ -31,6 +31,9 @@ class Mock:
         self.audio_seconds = 0.3
         self.handshake = 0.0              # زمن فتح اتصال الصوت
         self.tts_delay = 0.0
+        self.backup: list[str] = []       # ما قيل بالصوت الاحتياطي
+        self.backup_down = False
+        self.slow_text = ""
         self.first_token = 0.0
         self.stt_calls = 0
         self.stt_forms: list[dict] = []
@@ -112,9 +115,10 @@ class Mock:
                     elif m["event"] == "text":
                         buf += m["text"]
                     elif m["event"] == "flush" and buf.strip():
+                        slow = self.slow_text and self.slow_text in buf
                         self.spoken.append(buf.strip())
                         buf = ""
-                        await asyncio.sleep(self.tts_delay)
+                        await asyncio.sleep(5 if slow else self.tts_delay)
                         pcm = tone(self.audio_seconds)
                         for i in range(0, len(pcm), 4801):  # حجم فردي عمدًا
                             await ws.send_bytes(ormsgpack.packb({"event": "audio", "audio": pcm[i:i + 4801]}))

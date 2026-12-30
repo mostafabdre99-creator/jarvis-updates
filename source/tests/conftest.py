@@ -10,11 +10,13 @@ import websockets
 
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
+from backend import backup_voice
 from backend import session as session_module
 from backend.app import Core, create_app
 from backend.config import Settings
+from backend.errors import ServiceError
 from backend.vad import FRAME_BYTES
-from tests.mock_services import Mock
+from tests.mock_services import Mock, tone
 
 SPEECH, SILENCE = b"\x00\x20" * (FRAME_BYTES // 2), b"\x00\x00" * (FRAME_BYTES // 2)
 SECRET_GROQ, SECRET_FISH = "gsk_secret_value_123", "fish_secret_value_456"
@@ -96,6 +98,14 @@ async def make(mock, tmp_path, monkeypatch):
         pass
     monkeypatch.setattr(Core, "index_loop", nothing)
     monkeypatch.setattr(Core, "warm_voice", nothing)
+
+    async def backup(text):
+        mock.backup.append(text)
+        await asyncio.sleep(0.05)
+        if mock.backup_down:
+            raise ServiceError("الصوت الاحتياطي", "تعذر")
+        return tone(0.3)
+    monkeypatch.setattr(backup_voice, "synth", backup)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))

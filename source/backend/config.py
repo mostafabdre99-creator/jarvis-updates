@@ -31,6 +31,7 @@ class Settings:
     timezone: str = "Africa/Cairo"
     default_city: str = ""
     wake_sensitivity: str = "normal"
+    backup_voice: bool = True   # صوت مجاني حين يتأخر Fish
     speech_language: str = "ar"   # ar | en | auto
     voice_lock: str = "normal"
     brief_time: str = ""
@@ -72,6 +73,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
+        backup_voice=get("BACKUP_VOICE", "1") == "1",
         speech_language=get("SPEECH_LANGUAGE", "ar"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
@@ -88,6 +90,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
 def static_issues(s: Settings) -> list[dict]:
     """مشاكل تُكتشف دون اتصال بالإنترنت."""
     issues = []
+    silent = "سأرد بالصوت الاحتياطي." if s.backup_voice else "سأرد نصًا دون صوت."
 
     def add(key: str, message: str) -> None:
         issues.append({"key": key, "message": message})
@@ -95,9 +98,9 @@ def static_issues(s: Settings) -> list[dict]:
     if not s.groq_api_key:
         add("GROQ_API_KEY", "المفتاح GROQ_API_KEY ناقص في ملف .env. لا يمكنني التفكير أو السمع بدونه.")
     if not s.fish_api_key:
-        add("FISH_API_KEY", "المفتاح FISH_API_KEY ناقص في ملف .env. سأرد نصًا دون صوت.")
+        add("FISH_API_KEY", f"المفتاح FISH_API_KEY ناقص في ملف .env. {silent}")
     if not s.fish_voice_id:
-        add("FISH_VOICE_MODEL_ID", "FISH_VOICE_MODEL_ID ناقص في ملف .env. سأرد نصًا دون صوت.")
+        add("FISH_VOICE_MODEL_ID", f"FISH_VOICE_MODEL_ID ناقص في ملف .env. {silent}")
     elif s.fish_voice_id in FISH_ENGINES:
         add("FISH_VOICE_MODEL_ID", "FISH_VOICE_MODEL_ID يحمل اسم محرك. ضع فيه معرّف الصوت من صفحة الصوت.")
     if s.fish_tts_model not in FISH_ENGINES:
