@@ -647,7 +647,7 @@ class Session:
             return
         if plan := self.core.mind.understand(text):
             return await self._run_plan(text, plan)
-        if instant := quick.match_all(text, self.core.knows_app, self.core.here, self.core.is_open):
+        if instant := quick.match_all(text, self.core.knows_app, self.core.here, self.core.is_open) or self.core.mind.compile(text, strict=True):
             return await self._run_quick(text, instant)
         convo.messages.append({"role": "user", "content": text})
         filler = self._spawn(self._filler(ended))

@@ -20,8 +20,8 @@ from .text import is_arabic
 from .errors import ServiceError, describe, parse_retry_after
 
 log = logging.getLogger("jarvis.groq")
-EARS_PATIENCE = 1.3    # ثوانٍ قبل أن يبدأ البديل مع Gemini
-CHAT_PATIENCE = 3.0
+EARS_PATIENCE = 1.8    # ثوانٍ قبل أن يبدأ البديل مع Gemini
+CHAT_PATIENCE = 2.2
 
 # جمل يختلقها Whisper عادة عند سماع ضوضاء أو صمت
 HALLUCINATIONS = (
@@ -156,6 +156,7 @@ class GroqClient:
         other = next((m for m in ready[1:] if m.provider != ready[0].provider), None)
         queue = ready[:1] + ([other] if other else []) + [m for m in ready[1:] if m is not other]
         running: dict[asyncio.Task, providers.Model] = {}
+        started: dict[str, float] = {}
         order: list = []
         error: ServiceError | None = None
         try:
@@ -164,6 +165,7 @@ class GroqClient:
                     m = queue.pop(0)
                     running[asyncio.create_task(self._first_free([m], call))] = m
                     order.append(m)
+                    started[m.id] = time.monotonic()
                 done, _ = await asyncio.wait(running, timeout=patience if queue else None, return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
                     m = running.pop(t)
@@ -180,7 +182,7 @@ class GroqClient:
                         continue
                     self.slow_count.pop(key(m), None)
                     for late in order[:order.index(m)]:
-                        if late in running.values():
+                        if late in running.values() and time.monotonic() - started[late.id] > patience + 0.3:   # لا نحكم عليه من فرق بسيط
                             n = self.slow_count[key(late)] = self.slow_count.get(key(late), 0) + 1
                             for x in models if late.provider != m.provider else [late]:   # سبقته خدمة أخرى: البطء في خدمته كلها
                                 if x.provider == late.provider:

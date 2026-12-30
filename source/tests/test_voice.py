@@ -127,7 +127,8 @@ async def test_slow_gemini_hearing_is_overtaken_by_whisper(make, mock, monkeypat
         await asyncio.sleep(5)
     monkeypatch.setattr(g, "_hear_with_gemini", slow)
     mock.default_transcript = "افتح يوتيوب"
-    for limit in (1.0, 0.18):
+    mock.stt_delay = 0.4
+    for limit in (1.0, 0.55):
         t = time.perf_counter()
         assert await g.transcribe(b"\0\0" * 8000) == "افتح يوتيوب"
         assert time.perf_counter() - t < limit

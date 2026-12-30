@@ -19,7 +19,7 @@ _OPEN = r"(?:افتح|افتحي|افتحلي|افتح لي|شغل|شغلي|شغ
 _SEARCH = r"(?:دور|دورلي|دور لي|ابحث|ابحثلي|ابحث لي|سيرش|هات|هاتلي|search|look)"
 _WEB = {"النت", "الانترنت", "المتصفح", "the web", "the internet"}
 _ORDINALS = {"الاول": 1, "الاولي": 1, "اول واحد": 1, "التاني": 2, "الثاني": 2, "التانيه": 2, "الثانيه": 2, "التالت": 3, "الثالث": 3, "الرابع": 4, "الخامس": 5, "السادس": 6, "السابع": 7, "التامن": 8, "الثامن": 8}
-_TAIL = r"(?: (?:الان|دلوقتي|حالا|من فضلك|لو سمحت|شويه|قليلا|please|now|a bit|a little))*"
+_TAIL = r"(?: (?:الان|دلوقتي|حالا|بسرعه|بقي|كده|خالص|حبه|علي طول|for me|من فضلك|لو سمحت|شويه|قليلا|please|now|a bit|a little))*"
 _VOL = r"(?:ال)?صوت"
 
 
@@ -75,9 +75,31 @@ def _web_search(query: str, place: str) -> Quick:
 _JOIN = re.compile(r"\s*(?:،|,)?\s+(?:ثم|وبعدين|وبعدها|و(?=(?:افتح|شغل|وطي|علي|اخفض|ارفع|زود|اكتم|كتم|دور|ابحث|قفل|خلي|هات|وقف)))\s*")
 
 
-_LEAD = re.compile(r"^(?:(?:طيب|طب|يلا|بقولك|بقولك ايه|معلش|من فضلك|لو سمحت|ممكن|تقدر|عايزك|عاوزك|عايز|عاوز|عايزه|انا عايز|انا عايزك|ياريت|can you|could you|please|i want you to)\s+)+")
+_LEAD = re.compile(r"^(?:(?:طيب|طب|يلا|بقولك ايه|بقولك|يا جارفيس|جارفيس|اسمع|hey jarvis|jarvis|معلش|من فضلك|لو سمحت|ممكن|تقدر|عايزك|عاوزك|عايز|عاوز|عايزه|انا عايز|انا عايزك|ياريت|can you|could you|please|i want you to)\s+)+")
 _VERBS = {"تفتح": "افتح", "تفتحلي": "افتح", "افتحلي": "افتح", "افتحها": None, "تشغل": "شغل", "تشغلي": "شغل", "تشغللي": "شغل", "شغللي": "شغل", "تقفل": "اقفل", "تقفلي": "اقفل", "اقفلي": "اقفل",
           "تدور": "دور", "تدورلي": "دور", "تبحث": "ابحث", "تبحثلي": "ابحث", "توطي": "وطي", "تعلي": "علي", "توقف": "وقف", "تكتم": "اكتم", "تكمل": "كمل"}
+
+
+_NUMBERS = {"عشره": 10, "عشرين": 20, "تلاتين": 30, "ثلاثين": 30, "اربعين": 40, "خمسين": 50, "النص": 50, "نص": 50, "ستين": 60, "سبعين": 70, "تمانين": 80, "ثمانين": 80, "تسعين": 90, "ميه": 100, "الميه": 100, "الاخر": 100, "اخره": 100}
+
+
+def canon(plain: str, known: Callable[[str], bool]) -> str:
+    """يرد الصيغ الدارجة إلى صيغة واحدة: "وريني يوتيوب" و"خش على يوتيوب" هما "افتح يوتيوب"."""
+    t = re.sub(r"(?: (?:يا (?:جارفيس|باشا|معلم|ريس|صاحبي|حبيبي)|jarvis))+$", "", plain)
+    t = re.sub(r"^(افتح|شغل|اقفل|قفل|دور|ابحث|هات|وطي|علي|زود) لي ", r"\1 ", t)
+    if m := re.match(r"^(?:ادخل|ادخلي|خش|خشلي|روح|روحلي|وديني|اطلع|go|take me) (?:علي|ل|to) (.+)$|^(?:هات|هاتلي|وريني|اعرض|show me) (.+)$", t):
+        name = re.sub(rf"{_TAIL}$", "", m[1] or m[2])
+        if name in web.SITE_NAMES or known(name):
+            return f"افتح {name}"
+    t = re.sub(r"^(?:اخرج|اطلع|طلعني|اخرجني|exit from|get out of) (?:من|بره)? ?", "اقفل ", t) if re.match(r"^(?:اخرج|اطلع|طلعني|اخرجني) (?:من|بره) |^(?:exit from|get out of) ", t) else t
+    t = re.sub(rf"^(?:اسكت|سكت|طفي|اطفي|اقفل) {_VOL}$", "اكتم الصوت", t)
+    t = re.sub(rf"^(?:شغل|افتح) {_VOL}$", "رجع الصوت", t)
+    t = re.sub(r"^play (next|previous)", r"\1", t)
+    if m := re.match(rf"^(.*(?:{_VOL}|سطوع|اضاءه).*?)(?: علي)? ({'|'.join(_NUMBERS)})(?: (?:في الميه|بالميه))?$", t):
+        t = f"{'خلي الصوت' if re.search(_VOL, m[1]) else 'خلي السطوع'} {_NUMBERS[m[2]]}"
+    if m := re.match(r"^(?:شغل|play) (?:لي )?(.+) (?:علي|في|on) (يوتيوب|youtube|سبوتيفاي|spotify)$", t):
+        t = f"دور علي {m[1]} في {m[2]}"
+    return t
 
 
 def _direct(plain: str) -> str:
@@ -86,7 +108,7 @@ def _direct(plain: str) -> str:
     verb, _, tail = rest.partition(" ")
     if verb == "افتحلي" or (rest != plain and _VERBS.get(verb)):
         return f"{_VERBS[verb]} {tail}".strip()
-    if rest != plain and re.match(rf"(?:{_OPEN}|{_SEARCH}|اقفل|قفل|اغلق|وطي|علي|اكتم|وقف|close|mute|turn|set)(?= |$)", rest):
+    if rest != plain and re.match(rf"(?:{_OPEN}|{_SEARCH}|اقفل|قفل|اغلق|وطي|علي|اكتم|وقف|خلي|زود|قلل|كمل|رجع|ادخل|خش|روح|وريني|اخرج|اطلع|طلعني|close|mute|turn|set|next|play|pause|show|go)(?= |$)", rest):
         return rest
     return plain
 
@@ -104,6 +126,10 @@ def match_all(text: str, find_app: Callable[[str], bool] = lambda n: False, here
     plain = normalize(text)
     if (direct := _direct(plain)) != plain:   # "ممكن تفتحلي يوتيوب" هي "افتح يوتيوب"
         return match_all(direct, find_app, here, is_open)
+    if (better := canon(plain, find_app)) != plain:
+        return match_all(better, find_app, here, is_open)
+    if re.fullmatch(rf"(?:اقفل|قفل|اغلق|سكر|close) (?:(?:ال)?(?:صفحه|تبويب|تاب)|(?:the |this )?(?:tab|page))(?: (?:دي|ده|دا))?{_TAIL}", plain):
+        return [Quick("close_app", {"name": "tab"})]
     if _NEW_TAB.search(plain):
         out = match_all(_NEW_TAB.sub("", plain), find_app)
         for q in out or []:

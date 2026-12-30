@@ -71,8 +71,9 @@ class Model:
         return messages
 
 
-GEMINI = ("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite")      # لكل منها حد يومي مستقل
-GEMINI_EARS = ("gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # الأسرع في سماع الصوت أولًا
+# الخفيف أولًا: على حساب مجاني يرد في ثانية، والأثقل كثيرًا ما يتأخر أو يبلغ حده. ولكل منها حد يومي مستقل
+GEMINI = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash")
+GEMINI_EARS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash")
 
 
 def _gemini(s: Settings, ids=GEMINI) -> list[Model]:
