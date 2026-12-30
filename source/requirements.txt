@@ -16,3 +16,5 @@ miniaudio>=1.61
 uiautomation>=2.0.20; sys_platform == "win32"
 mss>=10
 pillow>=11
+icalendar>=6.0
+recurring-ical-events>=3.3

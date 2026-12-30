@@ -31,6 +31,10 @@ class Settings:
     custom_model: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    calendar_ics: str = field(default="", repr=False)      # رابط سري: من يملكه يقرأ التقويم
+    gmail_address: str = ""
+    gmail_password: str = field(default="", repr=False)
+    telegram_token: str = field(default="", repr=False)
     fish_api_key: str = field(default="", repr=False)
     fish_voice_id: str = ""
     fish_tts_model: str = "s3-pro-free"
@@ -87,6 +91,10 @@ def load_settings(env_file: Path | None = None) -> Settings:
         custom_model=get("CUSTOM_MODEL"),
         gemini_base_url=get("GEMINI_BASE_URL", d.gemini_base_url).rstrip("/"),
         nvidia_base_url=get("NVIDIA_BASE_URL", d.nvidia_base_url).rstrip("/"),
+        calendar_ics=u if (u := get("GOOGLE_CALENDAR_ICS").replace("webcal://", "https://")).startswith("https://") else "",
+        gmail_address=get("GMAIL_ADDRESS"),
+        gmail_password=get("GMAIL_APP_PASSWORD").replace(" ", ""),
+        telegram_token=get("TELEGRAM_BOT_TOKEN"),
         fish_api_key=get("FISH_API_KEY"),
         fish_voice_id=get("FISH_VOICE_MODEL_ID"),
         fish_tts_model=get("FISH_TTS_MODEL", d.fish_tts_model),
@@ -151,7 +159,8 @@ class RedactingFormatter(logging.Formatter):
 def setup_logging(s: Settings) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s",
-                                            [s.groq_api_key, s.fish_api_key, s.gemini_api_key, s.nvidia_api_key, s.custom_api_key]))
+                                            [s.groq_api_key, s.fish_api_key, s.gemini_api_key, s.nvidia_api_key, s.custom_api_key,
+                                             s.calendar_ics, s.gmail_password, s.telegram_token]))
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)

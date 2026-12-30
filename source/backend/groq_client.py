@@ -160,9 +160,11 @@ class GroqClient:
                 pass
 
     async def transcribe(self, pcm: bytes, prompt: str = "") -> str:
+        return await self.transcribe_file(pcm_to_wav(pcm), "speech.wav", "audio/wav", prompt)
+
+    async def transcribe_file(self, wav: bytes, name: str, mime: str, prompt: str = "") -> str:
         """يعرف وحده إن كان الكلام عربيًا أم إنجليزيًا."""
         self._require_key()
-        wav = pcm_to_wav(pcm)
         forced = self.s.speech_language if self.s.speech_language in ("ar", "en") else None
 
         async def once(model: str, language: str | None) -> dict:
@@ -173,7 +175,7 @@ class GroqClient:
                 data["language"] = language
             try:
                 r = await self.http.post(f"{self.s.groq_base_url}/audio/transcriptions", headers=self._headers,
-                                         data=data, files={"file": ("speech.wav", wav, "audio/wav")}, timeout=20)
+                                         data=data, files={"file": (name, wav, mime)}, timeout=20)
             except httpx.HTTPError as e:
                 raise ServiceError("Groq", "انقطع الاتصال بـ Groq أثناء تحويل الكلام.") from e
             if r.status_code != 200:
@@ -188,7 +190,7 @@ class GroqClient:
                 log.info("ظنها لغة أخرى (%s)، نعيدها بالعربية", heard)
                 data = await self._first_free(self.stt_models, lambda m: once(m, "ar"))
         except ServiceError as e:
-            if e.status != 429 or not self.s.gemini_api_key:
+            if e.status != 429 or not self.s.gemini_api_key or name != "speech.wav":
                 raise
             return await self._hear_with_gemini(wav)
         text = clean_transcript(data)

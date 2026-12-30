@@ -33,6 +33,16 @@ class FishClient:
         return {"text": text, "reference_id": self.s.fish_voice_id, "format": "pcm",
                 "sample_rate": SAMPLE_RATE, "latency": latency}
 
+    async def mp3(self, text: str) -> bytes:
+        try:
+            r = await self.http.post(f"{self.s.fish_base_url}/v1/tts", json={**self.request(text), "format": "mp3", "sample_rate": 44100},
+                                     headers=self.headers, timeout=60)
+        except httpx.HTTPError as e:
+            raise ServiceError("Fish Audio", "تعذر الاتصال بـ Fish Audio.") from e
+        if r.status_code != 200:
+            raise ServiceError("Fish Audio", describe("Fish Audio", r.status_code), r.status_code)
+        return r.content
+
     async def validate(self) -> list[dict]:
         """يتحقق من المفتاح ومعرّف الصوت دون استهلاك رصيد."""
         if not (self.s.fish_api_key and self.s.fish_voice_id):

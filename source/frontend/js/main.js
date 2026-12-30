@@ -38,7 +38,7 @@ function assistant() {
     toast.textContent = text.replaceAll('.env', '\u2066.env\u2069'); toast.hidden = false; clearTimeout(toastTimer);
     if (ms) toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
   };
-  const setState = (s) => { state = s; effects.setState(s); };
+  const setState = (s) => { state = s; effects.setState(s); document.title = `J.A.R.V.I.S. ${s}`; };
   const issues = [];
 
   const handlers = {
@@ -168,6 +168,7 @@ function assistant() {
     if (action === 'forget') socket.send('forget_voice');
     else if (await micOn()) socket.send('enroll');
   };
+  window.jarvisForgetPhone = () => socket.send('forget_phone');
   window.jarvisSpeed = () => socket.send('speedtest');
   if (query.has('app')) audio.unlock();
   if (query.has('listen')) micOn();

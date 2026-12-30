@@ -30,7 +30,7 @@ for f in ("boot.js", "updater.js", "main.js", "env.js", "preload.js", "settings.
 skip = shutil.ignore_patterns("__pycache__", "*.pyc")
 for d in ("backend", "tools", "prompts", "frontend", "config", "models"):
     shutil.copytree(ROOT / d, res / "server" / d, ignore=skip)
-for f in ("run.py", ".env.example"):
+for f in ("run.py", ".env.example", "THIRD_PARTY.md"):
     shutil.copy(ROOT / f, res / "server")
 
 UNUSED = {"python", "tcl", "include", "libs", "Scripts", "Lib/test", "Lib/idlelib", "Lib/tkinter", "Lib/turtledemo", "Lib/ensurepip", "Lib/site-packages"}
@@ -58,6 +58,7 @@ for f in sorted(site.rglob("*"), reverse=True):
     heavy = parts[0] in ("numpy", "onnxruntime") and (
         {"tests", "f2py", "distutils", "testing", "_pyinstaller", "doc", "typing", "transformers", "tools", "quantization", "datasets", "backend"} & set(parts[1:-1])
         or f.suffix in (".pyi", ".h", ".c", ".lib", ".a", ".cu", ".pxd", ".md", ".whl"))
+    heavy = heavy or (parts[0] in ("icalendar", "recurring_ical_events", "x_wr_timezone") and {"tests", "test", "fuzzing"} & set(parts[1:-1]))
     unused = f.suffix == ".whl" or parts[0].split("-")[0] in ("bin", "google", "protobuf", "flatbuffers", "sympy", "mpmath", "coloredlogs", "humanfriendly", "pyreadline3")
     if f.is_file() and (heavy or unused):
         f.unlink()

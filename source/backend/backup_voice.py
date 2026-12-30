@@ -31,19 +31,28 @@ def trim(pcm: bytes) -> bytes:
     return x[max(0, loud[0] - SAMPLE_RATE // 40): loud[-1] + SAMPLE_RATE // 6].tobytes()
 
 
-async def synth(text: str) -> bytes:
-    """جملة -> PCM بمعدل 24 كيلوهرتز."""
+async def fetch(text: str) -> bytes:
+    """نص -> MP3"""
     import edge_tts
     mp3 = b""
 
-    async def fetch() -> None:
+    async def stream() -> None:
         nonlocal mp3
         async for chunk in edge_tts.Communicate(text, VOICES["ar" if is_arabic(text) else "en"], rate="+4%").stream():
             if chunk["type"] == "audio":
                 mp3 += chunk["data"]
     try:
-        await asyncio.wait_for(fetch(), 8)
-        return await asyncio.to_thread(lambda: trim(decode(mp3)))
+        await asyncio.wait_for(stream(), 8 if len(text) < 300 else 25)
+        return mp3
     except Exception as e:
         log.warning("الصوت الاحتياطي: %s", type(e).__name__)
+        raise ServiceError("الصوت الاحتياطي", "تعذر تشغيل الصوت الآن.") from e
+
+
+async def synth(text: str) -> bytes:
+    """جملة -> PCM بمعدل 24 كيلوهرتز."""
+    mp3 = await fetch(text)
+    try:
+        return await asyncio.to_thread(lambda: trim(decode(mp3)))
+    except Exception as e:
         raise ServiceError("الصوت الاحتياطي", "تعذر تشغيل الصوت الآن.") from e

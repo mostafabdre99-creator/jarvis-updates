@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>إعدادات Jarvis</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { overflow-y: auto; font: 15px/1.5 "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif; background: #12151e; color: #e9e6ea; padding: 18px 28px; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 18px; }
+  .f { margin-bottom: 10px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+  label { font-weight: 600; }
+  a { color: #ff8d9a; font-size: 13px; }
+  input:not([type=checkbox]), select { width: 100%; height: 40px; padding: 0 12px; font: inherit; color: inherit; background: #1b1f2b; border: 1px solid #3a4051; border-radius: 8px; }
+  .ltr { direction: ltr; text-align: left; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  details { margin-bottom: 10px; } summary { cursor: pointer; font-weight: 600; padding: 4px 0 8px; } #kstate { font-weight: 400; font-size: 13px; color: #a3a7b3; }
+  .three { grid-template-columns: repeat(3, 1fr); }
+  :focus-visible { outline: 2px solid #e85462; outline-offset: 1px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 6px 0 12px; }
+  .check input { width: 18px; height: 18px; margin-top: 4px; flex: none; accent-color: #e85462; }
+  .check small { display: block; color: #a3a7b3; font-size: 13px; }
+  button { width: 100%; height: 44px; font: inherit; font-weight: 600; color: #fff; background: #b93545; border: 0; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #cb4051; } button:disabled { opacity: .6; cursor: default; }
+  section { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #2b3040; padding-top: 10px; margin-top: 10px; }
+  section div { flex: 1; } section select { width: 110px !important; flex: none; } section p { font-size: 13px; color: #a3a7b3; }
+  input[type=time] { color-scheme: dark; }
+  section button[hidden] { display: none; }
+  section button { width: 105px; height: 38px; flex: none; background: none; border: 1px solid #e85462; }
+  .link { display: inline; width: auto; height: auto; padding: 0; background: none; color: #ff8d9a; font-size: 13px; font-weight: 400; text-decoration: underline; } .link:hover { background: none; }
+  .hint { font-size: 13px; color: #a3a7b3; margin-bottom: 8px; } summary span { font-weight: 400; font-size: 13px; color: #a3a7b3; }
+  #ustatus { font-size: 13px; color: #a3a7b3; }
+  #msg { min-height: 24px; margin-top: 8px; font-size: 14px; color: #ffb65c; text-align: center; }
+</style>
+</head>
+<body>
+<h1>المفاتيح والإعدادات</h1>
+<form id="form">
+  <details id="keys"><summary>المفاتيح <span id="kstate"></span></summary>
+  <div class="row">
+  <div class="f"><div class="top"><label for="GROQ_API_KEY">مفتاح Groq</label><a href="https://console.groq.com/keys" target="_blank">احصل على المفتاح</a></div>
+    <input id="GROQ_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="FISH_API_KEY">مفتاح Fish Audio</label><a href="https://fish.audio/" target="_blank">افتح Fish Audio</a></div>
+    <input id="FISH_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  </details>
+  <details><summary>عقول احتياطية <span>(اختياري)</span></summary>
+  <p class="hint">يكمل عليها وحده إن بلغ Groq حده أو توقف. Google قد تستخدم ما يصلها من المفتاح المجاني لتحسين خدماتها.</p>
+  <div class="row">
+  <div class="f"><div class="top"><label for="GEMINI_API_KEY">مفتاح Gemini</label><a href="https://aistudio.google.com/apikey" target="_blank">احصل على المفتاح</a></div>
+    <input id="GEMINI_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="NVIDIA_API_KEY">مفتاح NVIDIA</label><a href="https://build.nvidia.com/" target="_blank">احصل على المفتاح</a></div>
+    <input id="NVIDIA_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <div class="row three">
+  <div class="f"><div class="top"><label for="CUSTOM_BASE_URL">خدمة أخرى: الرابط</label></div><input id="CUSTOM_BASE_URL" class="ltr" placeholder="https://…/v1" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="CUSTOM_MODEL">النموذج</label></div><input id="CUSTOM_MODEL" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="CUSTOM_API_KEY">المفتاح</label></div><input id="CUSTOM_API_KEY" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  </details>
+  <details><summary>ربط حساباتك <span>(اختياري)</span></summary>
+  <p class="hint">تبقى الروابط والمفاتيح على جهازك. وما تسأل عنه من بريدك أو مواعيدك يصل إلى عقل جارفيس (Groq أو البديل) كي يجيبك. لا يرسل بريدًا أبدًا، بل يجهز مسودات. لحذف خانة محفوظة اكتب فيها علامة -</p>
+  <div class="f"><div class="top"><label for="GOOGLE_CALENDAR_ICS">Google Calendar: العنوان السري بصيغة iCal</label><a href="https://calendar.google.com/calendar/r/settings" target="_blank">افتح الإعدادات</a></div>
+    <input id="GOOGLE_CALENDAR_ICS" type="password" class="ltr" autocomplete="off" spellcheck="false">
+    <p class="hint">من الإعدادات اختر تقويمك، ثم انزل إلى Integrate calendar، وانسخ Secret address in iCal format.</p></div>
+  <div class="row">
+  <div class="f"><div class="top"><label for="GMAIL_ADDRESS">عنوان Gmail</label></div><input id="GMAIL_ADDRESS" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="GMAIL_APP_PASSWORD">كلمة مرور تطبيق</label><a href="https://myaccount.google.com/apppasswords" target="_blank">أنشئها</a></div>
+    <input id="GMAIL_APP_PASSWORD" type="password" class="ltr" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <p class="hint">ليست كلمة مرور حسابك. يلزم تفعيل التحقق بخطوتين في Google أولًا، ويمكنك إلغاؤها من نفس الصفحة في أي وقت.</p>
+  <div class="f"><div class="top"><label for="TELEGRAM_BOT_TOKEN">رمز بوت Telegram</label><a href="https://t.me/BotFather" target="_blank">افتح BotFather</a></div>
+    <input id="TELEGRAM_BOT_TOKEN" type="password" class="ltr" autocomplete="off" spellcheck="false">
+    <p class="hint">أرسل إلى BotFather الأمر ⁦/newbot⁩ وانسخ الرمز هنا. بعد الحفظ أرسل ⁦/start⁩ إلى بوتك، واكتب له الكود الظاهر على شاشة جارفيس. <button id="unphone" type="button" class="link">افصل الهاتف المربوط</button></p></div>
+  </details>
+  <div class="row">
+  <div class="f"><div class="top"><label for="FISH_VOICE_MODEL_ID">الصوت (ID أو رابط)</label></div>
+    <input id="FISH_VOICE_MODEL_ID" class="ltr" autocomplete="off" spellcheck="false"></div>
+  <div class="f"><div class="top"><label for="FISH_TTS_MODEL">محرك الصوت</label></div>
+    <select id="FISH_TTS_MODEL"><option value="s3-pro-free">s3-pro-free (مجاني)</option><option value="s2.1-pro-free">s2.1-pro-free (مجاني، بديل)</option><option value="s3-pro">s3-pro (مدفوع، أسرع)</option><option value="s2.1-pro">s2.1-pro (مدفوع، قديم)</option></select></div>
+  </div>
+  <div class="row">
+    <div class="f"><div class="top"><label for="USER_TITLE">يناديك بـ</label></div><input id="USER_TITLE" maxlength="40"></div>
+    <div class="f"><div class="top"><label for="DEFAULT_CITY">مدينتك للطقس</label></div><input id="DEFAULT_CITY" maxlength="60"></div>
+  </div>
+  <label class="check"><input id="BACKUP_VOICE" type="checkbox"><span>صوت احتياطي مجاني
+    <small>إن لم يبدأ صوت جارفيس خلال ثانية ونصف، يُقال الرد بصوت من Microsoft بدل أن يتأخر.</small></span></label>
+  <label class="check"><input id="FLOATING" type="checkbox"><span>أيقونة عائمة عند تصغير النافذة
+    <small>انقرها ليسمعك، واسحبها من حافتها لتغيير مكانها.</small></span></label>
+  <label class="check"><input id="AUTO_LISTEN" type="checkbox"><span>يسمعني دائمًا ما دام البرنامج مفتوحًا
+    <small>يتعرف على اسمه على جهازك. لا يُرسل إلى Groq إلا كلامك بعد أن تناديه.</small></span></label>
+  <div class="row three">
+    <div class="f"><div class="top"><label for="WAKE_SENSITIVITY">التقاط اسمه</label></div>
+      <select id="WAKE_SENSITIVITY"><option value="normal">عادي</option><option value="high">حساس</option></select></div>
+    <div class="f"><div class="top"><label for="BRIEF_TIME">ملخص الصباح</label></div><input id="BRIEF_TIME" type="time"></div>
+    <div class="f"><div class="top"><label for="VOICE_LOCK">بصمة الصوت</label></div>
+      <select id="VOICE_LOCK"><option value="lenient">متساهلة</option><option value="normal">عادية</option><option value="strict">صارمة</option><option value="off">موقوفة</option></select></div>
+  </div>
+  <label class="check"><input id="CHAT_MODE" type="checkbox"><span>وضع المحادثة
+    <small>بعد الرد أكمل معه 8 ثوانٍ وأقاطعه دون ذكر اسمه. بدونه لا يستجيب إلا لاسمه.</small></span></label>
+  <button id="save">حفظ وتشغيل</button>
+  <p id="msg" role="status"></p>
+</form>
+<section>
+  <div><strong>بصمة الصوت</strong><p id="vstatus" role="status"></p></div>
+  <button id="enroll" type="button">سجّل صوتي</button>
+  <button id="forget" type="button" hidden>احذفها</button>
+</section>
+<section>
+  <div><strong>قياس السرعة</strong><p>يجرب كل عقل وكل صوت من جهازك، ويختار الأسرع.</p></div>
+  <button id="speed" type="button">قِس الآن</button>
+</section>
+<section>
+  <div><strong>تحديث البرنامج</strong><p id="ustatus" role="status"></p></div>
+  <button id="update" type="button">تحديث</button>
+</section>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -28,6 +28,7 @@ from .phrases import Phrases
 from .registry import Registry
 from .session import Session
 from .speech import Health
+from .telegram import Telegram
 from .voiceprint import load_voiceprint
 from .wake_model import load_wake_model
 
@@ -60,6 +61,7 @@ class Core:
         if not self.wake_model:
             self.issues.append({"key": "WAKE", "message": "كاشف الاسم لا يعمل على هذا الجهاز. انقر على الدائرة كي أسمعك."})
         self.session: Session | None = None
+        self.telegram = Telegram(self)
         self._tts_off_until = 0.0
 
     @property
@@ -131,13 +133,17 @@ class Core:
         return True
 
     async def reminder_loop(self) -> None:
+        told: set[int] = set()
         while True:
             await asyncio.sleep(1)
             try:
                 s = self.session
+                due = self.db.one("SELECT * FROM reminders WHERE delivered=0 AND due<=? ORDER BY due LIMIT 1", time.time())
+                if due and self.telegram.owner and due["id"] not in told:   # إلى الهاتف أيضًا، ولو لم يكن أمام الجهاز
+                    told.add(due["id"])
+                    self.telegram._spawn(self.telegram.send(f"تذكير: {due['content']}"))
                 if not s or not s.available():
                     continue  # يبقى التذكير محفوظًا حتى توجد واجهة تسمعه
-                due = self.db.one("SELECT * FROM reminders WHERE delivered=0 AND due<=? ORDER BY due LIMIT 1", time.time())
                 if due:
                     self.db.run("UPDATE reminders SET delivered=1 WHERE id=?", due["id"])
                     await s.announce(due)
@@ -174,7 +180,9 @@ def create_app(settings: Settings) -> FastAPI:
         # الفحص في الخلفية: لا نؤخر ظهور الواجهة إن كان الإنترنت بطيئًا
         tasks = [asyncio.create_task(core.validate()), asyncio.create_task(core.reminder_loop()),
                  asyncio.create_task(core.index_loop()), asyncio.create_task(core.warm_voice()),
-                 asyncio.create_task(usage.track(core.db))]
+                 asyncio.create_task(usage.track(core.db)), asyncio.create_task(core.telegram.run())]
+        for t in tasks:   # مهمة خلفية تتوقف يجب أن تظهر في السجل، لا أن تختفي بصمت
+            t.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.error("توقفت مهمة خلفية", exc_info=t.exception()))
         yield
         for t in tasks:
             t.cancel()

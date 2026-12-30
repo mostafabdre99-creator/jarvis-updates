@@ -158,6 +158,8 @@ class Session:
             self._start_turn(self._speedtest())
         elif kind == "enroll":
             await self._start_enroll()
+        elif kind == "forget_phone":
+            self.core.telegram.forget()
         elif kind == "forget_voice":
             if self.core.voiceprint:
                 self.core.voiceprint.delete()
@@ -653,7 +655,7 @@ class Session:
 
         ctx = self._tool_context()
         for round_ in range(MAX_TOOL_ROUNDS):
-            tools = self.core.registry.schemas() if round_ < MAX_TOOL_ROUNDS - 1 else None
+            tools = self.core.registry.schemas(self.s) if round_ < MAX_TOOL_ROUNDS - 1 else None
             calls = await self._stream_reply(tools)
             if not calls:
                 break

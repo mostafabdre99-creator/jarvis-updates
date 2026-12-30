@@ -50,6 +50,7 @@ class Tool:
     notice: tuple[str, str] | None = None  # ما يقوله (عربي، إنجليزي) قبل أداة بطيئة
     # (args, result, ar) -> جملة تُقال مباشرة بعد النجاح، فلا ننتظر النموذج ليصوغها. None = دع النموذج يصوغ
     say: Callable[[dict, Any, bool], str | None] | None = None
+    needs: Callable[[Settings], bool] | None = None   # أداة لخدمة لم تُربط بعد لا تُعرض على النموذج
 
     def schema(self) -> dict:
         params = self.parameters
@@ -63,10 +64,11 @@ _registered: dict[str, Tool] = {}
 
 def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None,
          confirm: Callable[[ToolContext, dict], str | None] | None = None, timeout: float = 20,
-         notice: tuple[str, str] | None = None, say: Callable[[dict, Any, bool], str | None] | None = None):
+         notice: tuple[str, str] | None = None, say: Callable[[dict, Any, bool], str | None] | None = None,
+         needs: Callable[[Settings], bool] | None = None):
     def wrap(fn):
         _registered[name] = Tool(name, description, {
-            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm, timeout, notice, say)
+            "type": "object", "properties": properties or {}, "required": required or []}, fn, confirm, timeout, notice, say, needs)
         return fn
     return wrap
 
@@ -90,8 +92,8 @@ class Registry:
                 log.exception("تعذر تحميل الأداة %s، سنكمل بدونها", info.name)
         return cls(dict(_registered))
 
-    def schemas(self) -> list[dict]:
-        return [t.schema() for t in self.tools.values()]
+    def schemas(self, s: Settings | None = None) -> list[dict]:
+        return [t.schema() for t in self.tools.values() if not t.needs or (s and t.needs(s))]
 
     @staticmethod
     def _validate(t: Tool, raw: str) -> dict:
@@ -122,7 +124,7 @@ class Registry:
 
     async def execute(self, name: str, raw_args: str, ctx: ToolContext) -> dict:
         t = self.tools.get(name)
-        if not t:
+        if not t or (t.needs and not t.needs(ctx.settings)):
             return {"ok": False, "error": f"لا توجد أداة باسم {name}."}
         try:
             args = self._validate(t, raw_args)

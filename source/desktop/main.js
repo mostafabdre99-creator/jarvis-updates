@@ -25,7 +25,7 @@ function revertTrial() {
   return true;
 }
 
-let win, settings, tray, server, port, quitting = false, crashes = 0;
+let win, float, settings, tray, server, port, quitting = false, crashes = 0;
 const origin = () => `http://127.0.0.1:${port}`;
 
 const freePort = () => new Promise((ok, fail) => {
@@ -70,7 +70,7 @@ async function serverReady() {
 
 function harden(w) { // لا تنقّل خارج واجهتنا ولا نوافذ جديدة
   w.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(console\.groq\.com|fish\.audio|aistudio\.google\.com|build\.nvidia\.com)\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\/(console\.groq\.com|fish\.audio|aistudio\.google\.com|build\.nvidia\.com|myaccount\.google\.com|calendar\.google\.com|t\.me)\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   w.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -100,7 +100,49 @@ function createWindow() {
   win.loadURL('about:blank'); // نافذة داكنة فورًا، ثم الواجهة عند جاهزية المحرك
   win.webContents.on('context-menu', (_e, p) => { if (!p.isEditable) menu().popup({ window: win }); });
   win.on('closed', () => { win = null; app.quit(); });
+  win.on('page-title-updated', (e, title) => { // الواجهة تضع حالتها في العنوان
+    e.preventDefault();
+    const s = /^J\.A\.R\.V\.I\.S\. (idle|listening|thinking|speaking|error)$/.exec(title)?.[1];
+    if (s) float?.webContents.executeJavaScript(`window.setState?.('${s}')`).catch(() => {});
+  });
+  win.on('minimize', showFloat);
+  win.on('restore', hideFloat); win.on('show', hideFloat); win.on('focus', hideFloat);
 }
+
+// ---------- الأيقونة العائمة: تظهر فقط حين تُصغَّر النافذة ----------
+const PLACE_FILE = path.join(HOME, 'float.json');
+function floatPlace(size) {
+  let at;
+  try { at = JSON.parse(fs.readFileSync(PLACE_FILE, 'utf8')); } catch { /* أول مرة */ }
+  const area = (at ? screen.getDisplayNearestPoint(at) : screen.getPrimaryDisplay()).workArea;
+  at ||= { x: area.x + area.width - size - 24, y: area.y + area.height - size - 24 };
+  return { x: Math.min(Math.max(at.x, area.x), area.x + area.width - size), y: Math.min(Math.max(at.y, area.y), area.y + area.height - size) };
+}
+
+function showFloat() {
+  if (float || quitting || env.read(ENV_FILE).FLOATING !== '1') return;
+  const size = 84;
+  float = new BrowserWindow({
+    width: size, height: size, ...floatPlace(size), frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false, show: false, title: 'Jarvis',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  const mine = float;
+  mine.setAlwaysOnTop(true, 'floating');
+  harden(mine);
+  mine.webContents.on('did-navigate-in-page', (_e, url) => {
+    if (url.includes('#activate')) win?.webContents.executeJavaScript('window.jarvisActivate?.()', true).catch(() => {});
+  });
+  mine.webContents.on('context-menu', () => Menu.buildFromTemplate([
+    { label: 'افتح جارفيس', click: () => { win?.restore(); win?.focus(); } },
+    { label: 'أخفِ الأيقونة', click: hideFloat },
+    { label: 'خروج', click: () => app.quit() }]).popup({ window: mine }));
+  mine.on('moved', () => { const [x, y] = mine.getPosition(); fs.writeFile(PLACE_FILE, JSON.stringify({ x, y }), () => {}); });
+  mine.on('closed', () => { if (float === mine) float = null; });
+  mine.loadURL(`${origin()}/float.html`).then(() => { if (!mine.isDestroyed()) mine.showInactive(); }).catch(() => hideFloat());
+}
+
+function hideFloat() { const f = float; float = null; if (f && !f.isDestroyed()) f.destroy(); }
 
 function openSettings() {
   if (settings) { settings.focus(); return; }
@@ -193,6 +235,12 @@ ipcMain.handle('voice:run', async (e, action) => {
   if (!fromSettings(e) || !win || !['enroll', 'forget'].includes(action)) return false;
   await win.webContents.executeJavaScript(`window.jarvisVoice?.('${action}')`, true).catch(() => {});
   if (action === 'enroll') { settings?.close(); win?.focus(); }
+  return true;
+});
+
+ipcMain.handle('phone:forget', async (e) => {
+  if (!fromSettings(e) || !win) return false;
+  await win.webContents.executeJavaScript('window.jarvisForgetPhone?.()', true).catch(() => {});
   return true;
 });
 
