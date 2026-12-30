@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -17,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import local_voice, tabs, usage
+from . import device_voice, tabs, usage
 from .apps import AppIndex
 from .config import ROOT, Settings, static_issues
 from .conversation import Conversation
@@ -102,9 +103,6 @@ class Core:
     async def warm_voice(self) -> None:
         await asyncio.sleep(4)
         await self.voice.prepare()
-        await local_voice.installed()
-        if self.settings.voice_source == "local":
-            return
         await self.phrases.warm(self.voice, lambda: bool(self.session and not self.session.available()))
 
     async def validate(self) -> None:
@@ -236,6 +234,16 @@ def create_app(settings: Settings) -> FastAPI:
         except Exception as e:
             log.info("صوت الجهاز: %s", type(e).__name__)
             raise HTTPException(503)
+
+    @app.post("/api/preview")
+    async def preview(request: Request):
+        """عينة من صوت قبل اختياره."""
+        if not same_origin(request.headers):
+            raise HTTPException(403)
+        name = (await request.json()).get("name")
+        if name not in device_voice.NAMES or not (pcm := await core.voice.preview(name)):
+            raise HTTPException(422)
+        return {"pcm": base64.b64encode(pcm).decode()}
 
     @app.post("/api/clear")
     async def clear(request: Request):

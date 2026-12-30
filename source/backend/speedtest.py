@@ -5,7 +5,7 @@ import asyncio
 import logging
 import time
 
-from . import local_voice, voice
+from . import device_voice, voice
 from .errors import ServiceError
 from .text import is_arabic
 
@@ -46,12 +46,13 @@ async def run(core) -> tuple[list[dict], str]:
     def add(kind: str, name: str, seconds: float | None) -> None:
         rows.append({"kind": kind, "name": name, "seconds": None if seconds is None else round(seconds, 2)})
         log.info("السرعة: %s %s = %s", kind, name, "لم يرد" if seconds is None else f"{seconds:.2f} ث")
-    t, sound = await _timed(_say())
+    t, sound = await _timed(asyncio.to_thread(device_voice.synth, LINE))
+    add("الصوت", "صوت الجهاز", t if sound else None)
+    t, online = await _timed(_say())
     add("الصوت", "Microsoft", t)
     if t is not None:
         core.voice.fails, core.voice.edge_after = 0, 0.0
-    if "ar" in await local_voice.installed():
-        add("الصوت", "Windows", (await _timed(local_voice.synth(LINE, "ar")))[0])
+    sound = sound or online
     seen = set()
     for m in list(core.groq.chat_models):
         if m.provider not in seen:

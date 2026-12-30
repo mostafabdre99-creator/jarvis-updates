@@ -4,7 +4,7 @@ const path = require('path');
 
 const FIELDS = {
   GROQ_API_KEY: { secret: true }, GEMINI_API_KEY: { secret: true }, NVIDIA_API_KEY: { secret: true },
-  CUSTOM_BASE_URL: {}, CUSTOM_API_KEY: { secret: true }, CUSTOM_MODEL: {}, VOICE_GENDER: { def: 'male' }, VOICE_SPEED: { def: 'normal' }, VOICE_SOURCE: { def: 'auto' }, PILL: { def: '1' },
+  CUSTOM_BASE_URL: {}, CUSTOM_API_KEY: { secret: true }, CUSTOM_MODEL: {}, VOICE_NAME: { def: 'M5' }, VOICE_SPEED: { def: 'normal' }, VOICE_SOURCE: { def: 'local' }, PILL: { def: '1' },
   // ما يلي يخص النافذة وحدها، فلا يعيد تشغيل المحرك
   PILL_OPACITY: { def: '100', shell: true }, PILL_SCALE: { def: '100', shell: true }, VOICE_VOLUME: { def: '100', shell: true }, AUTOSTART: { def: '0', shell: true },
   TRAY: { def: '0', shell: true }, PERF: { def: 'balanced', shell: true }, CALM: { def: '0', shell: true },
@@ -13,7 +13,7 @@ const FIELDS = {
   AUTO_LISTEN: { def: '1' }, CHAT_MODE: { def: '0' }, WAKE_SENSITIVITY: { def: 'normal' }, VOICE_LOCK: { def: 'normal' }, BRIEF_TIME: {},
 };
 
-const GONE = ['FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'BACKUP_VOICE', 'FLOATING', 'SPEECH_LANGUAGE'];
+const GONE = ['FISH_API_KEY', 'FISH_VOICE_MODEL_ID', 'FISH_TTS_MODEL', 'BACKUP_VOICE', 'FLOATING', 'VOICE_GENDER', 'SPEECH_LANGUAGE'];
 
 function read(file) {
   const out = {};
@@ -26,7 +26,8 @@ function read(file) {
   // الإصدار 1.2: السماع دائم، لأن الاسم صار يُكتشف على الجهاز. مرة واحدة فقط
   if (text && !out.SETTINGS_VERSION) delete out.AUTO_LISTEN;
   for (const k of GONE) delete out[k]; // 1.8: لم يعد Fish مستخدمًا، فلا نبقي مفتاحه على الجهاز
-  out.SETTINGS_VERSION = '3';
+  if (text && !(Number(out.SETTINGS_VERSION) >= 4)) delete out.VOICE_SOURCE; // 1.9.1: صوت واحد ثابت من الجهاز
+  out.SETTINGS_VERSION = '4';
   for (const [k, f] of Object.entries(FIELDS)) if (!(k in out) && f.def) out[k] = f.def;
   return out;
 }
@@ -56,7 +57,7 @@ function publicView(file) {
 
 // يثبّت الإعدادات المحدَّثة في الملف، لأن المحرك يقرؤه مباشرة
 function migrate(file) {
-  if (fs.existsSync(file) && !/SETTINGS_VERSION="3"/.test(fs.readFileSync(file, 'utf8'))) write(file, {});
+  if (fs.existsSync(file) && !/SETTINGS_VERSION="4"/.test(fs.readFileSync(file, 'utf8'))) write(file, {});
 }
 
 const PERSONAL = ['USER_TITLE', 'DEFAULT_CITY'];

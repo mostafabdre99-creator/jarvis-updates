@@ -286,6 +286,7 @@ ipcMain.handle('settings:save', async (e, values) => {
 // أفعال تمر بصفحة الواجهة، لأن المحرك لا يقبل الأوامر إلا منها
 const inMain = (code) => (win ? win.webContents.executeJavaScript(code, true).catch(() => null) : null);
 ipcMain.handle('volume', (e, level) => (fromSettings(e) ? inMain(`window.jarvisVolume?.(${Number.isFinite(level) ? Math.min(100, Math.max(0, Math.round(level))) : 'null'})`) : null));
+ipcMain.handle('voice:preview', (e, name) => (fromSettings(e) && /^[MF][1-5]$/.test(name) ? inMain(`window.jarvisPreview?.('${name}')`) : null));
 ipcMain.handle('chat:clear', (e) => (fromSettings(e) ? inMain('window.jarvisClear?.()') : null));
 const cpuTimes = () => os.cpus().reduce((a, c) => { for (const [k, t] of Object.entries(c.times)) { a.all += t; if (k === 'idle') a.idle += t; } return a; }, { all: 0, idle: 0 });
 let cpuLast = cpuTimes();

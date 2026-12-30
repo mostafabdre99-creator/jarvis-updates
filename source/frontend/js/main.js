@@ -178,6 +178,7 @@ function assistant() {
   // من شاشة الإعدادات
   window.jarvisPrefs = (p) => { audio.setVolume(p.volume); effects.saver = p.saver; effects.reduced = p.calm ? { matches: true } : matchMedia('(prefers-reduced-motion: reduce)'); };
   window.jarvisVolume = async (level) => { const r = await fetch('/api/volume', { method: 'POST', body: JSON.stringify({ level }) }); return r.ok ? (await r.json()).level : null; };
+  window.jarvisPreview = async (name) => { const r = await fetch('/api/preview', { method: 'POST', body: JSON.stringify({ name }) }); if (r.ok) audio.sample((await r.json()).pcm); return r.ok; };
   window.jarvisClear = async () => (await fetch('/api/clear', { method: 'POST' })).ok;
   window.jarvisForgetPhone = () => socket.send('forget_phone');
   window.jarvisSpeed = () => socket.send('speedtest');

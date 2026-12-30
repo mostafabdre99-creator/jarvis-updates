@@ -1,6 +1,6 @@
 const SECRET = ['GROQ_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'CUSTOM_API_KEY', 'GOOGLE_CALENDAR_ICS', 'GMAIL_APP_PASSWORD', 'TELEGRAM_BOT_TOKEN'];
 const TEXT = [...SECRET, 'CUSTOM_BASE_URL', 'CUSTOM_MODEL', 'GMAIL_ADDRESS', 'USER_TITLE', 'DEFAULT_CITY', 'BRIEF_TIME'];
-const CHOICE = ['VOICE_GENDER', 'VOICE_SPEED', 'VOICE_SOURCE', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'PERF', 'PILL_OPACITY', 'PILL_SCALE', 'VOICE_VOLUME'];
+const CHOICE = ['VOICE_NAME', 'VOICE_SPEED', 'VOICE_SOURCE', 'WAKE_SENSITIVITY', 'VOICE_LOCK', 'PERF', 'PILL_OPACITY', 'PILL_SCALE', 'VOICE_VOLUME'];
 const SWITCH = ['AUTOSTART', 'AUTO_LISTEN', 'TRAY', 'PILL', 'CHAT_MODE', 'CALM'];
 const api = window.jarvis;
 let warned = false;
@@ -103,6 +103,7 @@ $('update').addEventListener('click', async () => {
 });
 
 // ---------- أزرار الأفعال ----------
+$('hear').addEventListener('click', async () => { const b = $('hear'); b.disabled = true; b.textContent = 'لحظة…'; const ok = await api.preview($('VOICE_NAME').value); b.textContent = ok ? 'اسمعه' : 'تعذر'; b.disabled = false; });
 $('unphone').addEventListener('click', async () => { await api.forgetPhone(); $('unphone').textContent = 'تم الفصل'; });
 $('speed').addEventListener('click', () => api.speed());
 $('clear').addEventListener('click', async () => {

@@ -36,9 +36,9 @@ class Settings:
     timezone: str = "Africa/Cairo"
     default_city: str = ""
     wake_sensitivity: str = "normal"
-    voice_gender: str = "male"
+    voice_name: str = "M5"
     voice_speed: str = "normal"
-    voice_source: str = "auto"       # local: صوت الجهاز فقط
+    voice_source: str = "local"      # local: صوت الجهاز وحده، auto: صوت Microsoft من الإنترنت
     speech_language: str = "auto"   # تلقائي بين العربية والإنجليزية. ar أو en للاختبار فقط
     voice_lock: str = "normal"
     brief_time: str = ""
@@ -85,9 +85,9 @@ def load_settings(env_file: Path | None = None) -> Settings:
         user_title=get("USER_TITLE", d.user_title),
         timezone=get("USER_TIMEZONE", d.timezone),
         default_city=get("DEFAULT_CITY"),
-        voice_gender=get("VOICE_GENDER", "male"),
+        voice_name=get("VOICE_NAME", "M5"),
         voice_speed=get("VOICE_SPEED", "normal"),
-        voice_source=get("VOICE_SOURCE", "auto"),
+        voice_source=get("VOICE_SOURCE", "local"),
         voice_lock=get("VOICE_LOCK", "normal"),
         brief_time=get("BRIEF_TIME"),
         chat_mode=get("CHAT_MODE") == "1",

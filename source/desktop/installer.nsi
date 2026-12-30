@@ -5,14 +5,14 @@ SetCompressor /SOLID lzma
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
-!define VERSION "1.9.0"
+!define VERSION "1.9.1"
 
 Name "Jarvis"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\Jarvis"
 RequestExecutionLevel user
 ShowInstDetails nevershow
-VIProductVersion "1.9.0.0"
+VIProductVersion "1.9.1.0"
 VIAddVersionKey "ProductName" "Jarvis"
 VIAddVersionKey "FileDescription" "Jarvis Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"

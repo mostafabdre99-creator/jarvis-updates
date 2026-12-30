@@ -286,5 +286,5 @@ async def test_speed_test_reports_everything(make, mock, monkeypatch):
     mock.replies.extend(["تمام", "تمام", "أنا جاهز يا سيدي"])
     await c.send("speedtest")
     rows = (await c.wait("report"))["rows"]
-    assert [r["kind"] for r in rows] == ["الصوت", "التفكير", "التفكير", "السمع"] and all(r["seconds"] is not None for r in rows), rows
+    assert [r["kind"] for r in rows] == ["الصوت", "الصوت", "التفكير", "التفكير", "السمع"] and all(r["seconds"] is not None for r in rows), rows
     await c.wait("audio_end")

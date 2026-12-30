@@ -378,7 +378,7 @@ async def test_repeated_reply_plays_from_disk(make, mock, monkeypatch):
 
 async def test_filler_when_reply_is_slow(make, mock):
     connect = await make()
-    connect.core.phrases.put("لحظة.", b"\x01\x02" * 6000)
+    connect.core.phrases.put("لحظة.", "microsoft", b"\x01\x02" * 6000)
     mock.token_delay = 1.6
     c = await connect()
     start = time.monotonic()

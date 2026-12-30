@@ -551,8 +551,8 @@ class Session:
         """إن تأخر الرد نقول "لحظة" فورًا من الصوت المحفوظ، فلا يبقى المستخدم في صمت."""
         await asyncio.sleep(max(0.0, ended + FILLER_AFTER - time.perf_counter()))
         stream = self.stream
-        if self.tts and not self.tts.got_audio and not self.pending and self.state == "thinking" and self.emit and self.core.voice.good:
-            pcm = self.core.phrases.filler(self.language)
+        if self.tts and not self.tts.got_audio and not self.pending and self.state == "thinking" and self.emit:
+            pcm = self.core.phrases.filler(self.language, "microsoft" if self.core.voice.good else "device")
             if pcm and stream == self.stream:
                 self.timing["filler"] = 1
                 await self.emit(pcm, False)

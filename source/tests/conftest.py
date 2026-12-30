@@ -10,7 +10,7 @@ import websockets
 
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
-from backend import arabic_voice, local_voice, voice
+from backend import device_voice, voice
 from backend import session as session_module
 from backend.app import Core, create_app
 from backend.config import Settings
@@ -106,15 +106,14 @@ async def make(mock, tmp_path, monkeypatch):
             raise ServiceError("الصوت", "تعذر")
         yield tone(mock.audio_seconds)
 
-    async def windows(text, language):
-        if not mock.windows_voice:
-            raise ServiceError("الصوت", "لا يوجد")
-        mock.windows.append(text)
+    def device(text, name="M5", speed="normal"):
+        if not mock.device_voice:
+            return b""
+        mock.device.append((text, name))
         return tone(0.3)
     monkeypatch.setattr(voice, "edge", edge)
-    monkeypatch.setattr(local_voice, "synth", windows)
-    monkeypatch.setattr(arabic_voice, "synth", lambda text, speed="normal": mock.local_voice(text))
-    monkeypatch.setattr(arabic_voice, "ready", lambda: True)
+    monkeypatch.setattr(device_voice, "synth", device)
+    monkeypatch.setattr(device_voice, "ready", lambda: True)
     running, clients = [], []
     mport = free_port()
     running.append(await serve(mock.app, mport))
@@ -123,7 +122,7 @@ async def make(mock, tmp_path, monkeypatch):
         port = free_port()
         cfg = dict(groq_api_key=SECRET_GROQ,
                    groq_base_url=f"http://127.0.0.1:{mport}/openai/v1", gemini_base_url=f"http://127.0.0.1:{mport}/gemini/v1",
-                   db_path=tmp_path / "test.db", port=port)
+                   db_path=tmp_path / "test.db", port=port, voice_source="auto")
         app = create_app(Settings(**{**cfg, **over}))
         app.state.core.wake_model = FakeWake(mock)
         running.append(await serve(app, port))

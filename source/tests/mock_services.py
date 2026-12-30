@@ -27,10 +27,8 @@ class Mock:
         self.audio_seconds = 0.3
         self.voice_delay = 0.02
         self.edge_down = False            # خدمة Microsoft لا ترسل صوتًا
-        self.windows_voice = True
-        self.windows: list[str] = []
-        self.local_voice = lambda text: b""   # الصوت العربي على الجهاز: غير متاح ما لم يطلبه الاختبار
-        self.gemini_said: list[str] = []
+        self.device_voice = True          # صوت الجهاز يعمل
+        self.device: list[tuple] = []
         self.languages: deque[str] = deque()   # اللغة التي يعلنها Whisper
         self.looks: list[dict] = []
         self.bad_key: set[str] = set()         # عناوين مزودين مفاتيحهم مرفوضة
@@ -60,11 +58,6 @@ class Mock:
             if "gemini" in self.bad_key:
                 return JSONResponse([{"error": {"message": "bad key"}}], 400)
             return {"data": [{"id": f"models/{m}"} for m in ("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite")]}
-
-        @app.post("/gemini/v1/models/{call}")
-        async def gemini_voice(call: str, request: Request):
-            self.gemini_said.append((await request.json())["contents"][0]["parts"][0]["text"])
-            return {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(tone(0.3)).decode()}}]}}]}
 
         @app.post("/openai/v1/audio/transcriptions")
         async def stt(request: Request):

@@ -1,19 +1,16 @@
-"""صوت المساعد: أصوات Microsoft Edge العصبية، مجانية وبلا مفتاح. نص الجملة وحده يُرسل.
+"""صوت المساعد: صوت واحد ثابت يعمل على الجهاز (device_voice). ومن أراد اللهجة المصرية يختار صوت Microsoft من الإنترنت.
 
-الخدمة أحيانًا تقبل الاتصال ولا ترسل صوتًا، لدقائق أو ساعات. لذلك: صوت عربي يعمل على الجهاز نفسه، وصوت Windows
-للإنجليزية، ثم صوت Gemini. المهم ألا يصمت.
+خدمة Microsoft قد تقبل الاتصال ولا ترسل صوتًا لساعات. عندها ننتقل إلى صوت الجهاز ونبقى عليه مدة، فلا تتبدل الأصوات من جملة لأخرى.
 """
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
-
-from . import arabic_voice, local_voice
+from . import device_voice
 from .errors import ServiceError
 from .text import is_arabic
 
@@ -21,8 +18,8 @@ log = logging.getLogger("jarvis.voice")
 SAMPLE_RATE = 24000
 VOICES = {"male": {"ar": "ar-EG-ShakirNeural", "en": "en-GB-RyanNeural"}, "female": {"ar": "ar-EG-SalmaNeural", "en": "en-GB-SoniaNeural"}}
 SPEEDS = {"calm": "-4%", "normal": "+4%", "fast": "+18%"}
-_local = ThreadPoolExecutor(1, thread_name_prefix="voice-ar")   # المكتبة لا تعمل من خيطين معًا
-style = {"gender": "male", "speed": "normal"}   # من الإعدادات، يضبطها Core عند البدء
+_local = ThreadPoolExecutor(1, thread_name_prefix="voice")
+style = {"name": device_voice.DEFAULT, "speed": "normal"}   # من الإعدادات، يضبطها Core عند البدء
 QUIET = 330          # نحو 1% من أعلى قيمة
 
 
@@ -56,12 +53,12 @@ HEDGE = 1.4                 # إن لم يصل شيء خلالها نفتح مح
 
 GIVE_UP = 4.0
 SPARE_AFTER = 1.4           # بعدها يبدأ صوت آخر معه، ونأخذ الأسبق بدل الصمت
-RATE_LIMITED = 600.0
+STAY = 1800.0               # بعد تعطل الخدمة نبقى على صوت الجهاز نصف ساعة
 
 
 async def _mp3(text: str):
     import edge_tts
-    async for chunk in edge_tts.Communicate(text, VOICES[style["gender"]]["ar" if is_arabic(text) else "en"], rate=SPEEDS[style["speed"]]).stream():
+    async for chunk in edge_tts.Communicate(text, VOICES["female" if style["name"][0] == "F" else "male"]["ar" if is_arabic(text) else "en"], rate=SPEEDS[style["speed"]]).stream():
         if chunk["type"] == "audio" and chunk["data"]:
             yield chunk["data"]
 
@@ -157,96 +154,84 @@ async def edge(text: str):
 
 
 class Voice:
-    """يختار مصدر الصوت لكل جملة، ويتذكر ما تعطل حتى لا ينتظره المستخدم مرتين."""
-
     def __init__(self, settings, http, phrases=None):
         self.s, self.http, self.phrases = settings, http, phrases
-        self.fails, self.edge_after, self.gemini_after = 0, 0.0, 0.0
-        style["gender"] = settings.voice_gender if settings.voice_gender in VOICES else "male"
+        self.fails, self.edge_after = 0, 0.0
+        style["name"] = settings.voice_name if settings.voice_name in device_voice.NAMES else device_voice.DEFAULT
         style["speed"] = settings.voice_speed if settings.voice_speed in SPEEDS else "normal"
 
     @property
     def good(self) -> bool:
-        return self.s.voice_source != "local" and time.monotonic() >= self.edge_after
+        """هل نتكلم الآن بصوت Microsoft؟"""
+        return self.s.voice_source == "auto" and time.monotonic() >= self.edge_after
 
     def _edge_failed(self) -> None:
         self.fails += 1
-        self.edge_after = time.monotonic() + min(1800, 60 * 2 ** min(self.fails - 1, 6))   # نعطي الخدمة وقتًا بدل أن نزيد الضغط عليها
+        self.edge_after = time.monotonic() + STAY
+
+    def _saved(self, text: str, source: str) -> bytes | None:
+        return self.phrases.get(text, source) if self.phrases else None
+
+    def _save(self, text: str, source: str, pcm: bytes) -> None:
+        if self.phrases:
+            self.phrases.put(text, source, pcm)
 
     async def speak(self, text: str, on_source=lambda s: None):
         """PCM متدفق. يرمي ServiceError فقط إن تعذرت كل الأصوات."""
-        if self.s.voice_source != "local" and self.phrases and (saved := self.phrases.get(text)):
+        online = self.good
+        if saved := self._saved(text, "microsoft" if online else "device"):
             on_source("cache")
             yield saved
             return
-        spare: asyncio.Task | None = None
-        if self.good:
-            stream, parts = edge(text), []
-            first = asyncio.create_task(anext(stream, b""))
-            try:
-                await asyncio.wait({first}, timeout=SPARE_AFTER)
-                if not first.done() or first.exception():
-                    spare = asyncio.create_task(self._spare(text))
-                    waiting = {t for t in (first, spare) if not t.done()}
-                    while waiting and not any(t.done() and not t.exception() for t in (first, spare)):
-                        waiting = (await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED))[1]
-                if first.done() and not first.exception():
-                    on_source("microsoft")
-                    if first.result():
-                        parts.append(first.result())
-                        yield first.result()
-                    async for pcm in stream:
-                        parts.append(pcm)
-                        yield pcm
-                    self.fails = 0
-                    if self.phrases:
-                        self.phrases.put(text, b"".join(parts))
-                    return
-                self._edge_failed()
-            except ServiceError:
-                self._edge_failed()
-                if parts:
-                    return   # قيل معظم الجملة؛ إعادتها من أولها بصوت آخر أسوأ
-            finally:
-                first.cancel()
-                if spare and (parts or not spare.done()):
-                    spare.cancel()
-        name, pcm = await (spare or self._spare(text))
-        on_source(name)
-        yield pcm
-
-    async def _spare(self, text: str) -> tuple[str, bytes]:
-        if is_arabic(text):
-            try:
-                if pcm := trim(await asyncio.get_running_loop().run_in_executor(_local, arabic_voice.synth, text, style["speed"])):
-                    return "local", pcm
-            except Exception as e:
-                log.warning("الصوت العربي المحلي: %s", type(e).__name__)
+        if not online:
+            pcm = await self._device(text)
+            if pcm:
+                on_source("device")
+                yield pcm
+                return
+            if not re.search(r"[^\W_]", text):   # رموز فقط: لا شيء يُقال
+                return
+        stream, parts = edge(text), []
+        first = asyncio.create_task(anext(stream, b""))
         try:
-            return "windows", trim(await asyncio.wait_for(local_voice.synth(text, "ar" if is_arabic(text) else "en"), 10))
-        except (ServiceError, asyncio.TimeoutError):
-            return "gemini", trim(await self._gemini(text))
+            await asyncio.wait({first}, timeout=SPARE_AFTER)
+            if online and (not first.done() or first.exception()):
+                pcm = await self._device(text)
+                if pcm and (not first.done() or first.exception()):
+                    self._edge_failed()
+                    on_source("device")
+                    yield pcm
+                    return
+            if head := await first:
+                on_source("microsoft")
+                parts.append(head)
+                yield head
+            async for pcm in stream:
+                parts.append(pcm)
+                yield pcm
+            self.fails = 0
+            self._save(text, "microsoft", b"".join(parts))
+        except ServiceError:
+            self._edge_failed()
+            if not parts:   # وإلا فقد قيل معظم الجملة؛ إعادتها بصوت آخر أسوأ
+                raise
+        finally:
+            first.cancel()
+
+    async def _device(self, text: str, name: str = "") -> bytes:
+        try:
+            pcm = trim(await asyncio.get_running_loop().run_in_executor(_local, device_voice.synth, text, name or style["name"], style["speed"]))
+        except Exception as e:
+            log.warning("صوت الجهاز: %s", type(e).__name__)
+            return b""
+        if not name:
+            self._save(text, "device", pcm)
+        return pcm
+
+    async def preview(self, name: str) -> bytes:
+        return await self._device("أهلًا يا باشا، أنا جارفيس. تحب أساعدك في إيه؟", name)
 
     async def prepare(self) -> None:
-        """يحمّل الصوت المحلي قبل الحاجة إليه."""
-        ok = await asyncio.get_running_loop().run_in_executor(_local, arabic_voice.ready)
-        log.info("الصوت العربي على الجهاز: %s", "جاهز" if ok else "غير متاح")
-
-    async def _gemini(self, text: str) -> bytes:
-        failed = ServiceError("الصوت", "تعذر تشغيل الصوت الآن.")
-        if not self.s.gemini_api_key or time.monotonic() < self.gemini_after:
-            raise failed
-        name = "Charon" if style["gender"] == "male" else "Aoede"
-        url = self.s.gemini_base_url.removesuffix("/openai") + "/models/gemini-2.5-flash-preview-tts:generateContent"
-        try:
-            r = await self.http.post(url, headers={"x-goog-api-key": self.s.gemini_api_key}, timeout=15, json={
-                "contents": [{"parts": [{"text": text}]}], "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
-                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": name}}}}})
-            if r.status_code != 200:
-                log.info("صوت Gemini: %s", r.status_code)
-                self.gemini_after = time.monotonic() + RATE_LIMITED
-                raise failed
-            return base64.b64decode(r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
-        except (httpx.HTTPError, KeyError, IndexError, ValueError):
-            self.gemini_after = time.monotonic() + 60
-            raise failed from None
+        """يحمّل الصوت قبل الحاجة إليه."""
+        ok = await asyncio.get_running_loop().run_in_executor(_local, device_voice.ready)
+        log.info("صوت الجهاز: %s", "جاهز" if ok else "غير متاح")

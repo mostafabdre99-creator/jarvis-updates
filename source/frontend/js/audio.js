@@ -43,13 +43,24 @@ export class Audio {
     this.mic = this.in = null;
   }
 
+  source(b64) {
+    const raw = atob(b64), n = raw.length >> 1, buf = this.ctx.createBuffer(1, n, this.rate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) { const v = raw.charCodeAt(2 * i) | (raw.charCodeAt(2 * i + 1) << 8); ch[i] = (v > 32767 ? v - 65536 : v) / 32768; }
+    const s = this.ctx.createBufferSource(); s.buffer = buf; s.connect(this.out);
+    return s;
+  }
+
+  async sample(b64) { // عينة صوت من الإعدادات: واحدة في المرة
+    await this.unlock();
+    try { this.trial?.stop(); } catch { /* انتهت */ }
+    this.trial = this.source(b64); this.trial.start();
+  }
+
   play(stream, b64) {
     if (stream <= this.stopped) return; // مقطع من رد أُوقف
     if (stream !== this.stream) { this.stream = stream; this.ended = false; if (!this.sources.size) this.next = 0; }
     if (this.ctx?.state !== 'running') return;
-    const raw = atob(b64), n = raw.length >> 1, buf = this.ctx.createBuffer(1, n, this.rate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) { const v = raw.charCodeAt(2 * i) | (raw.charCodeAt(2 * i + 1) << 8); ch[i] = (v > 32767 ? v - 65536 : v) / 32768; }
-    const s = this.ctx.createBufferSource(); s.buffer = buf; s.connect(this.out);
+    const s = this.source(b64), buf = s.buffer;
     const now = this.ctx.currentTime;
     if (this.next < now + 0.01) this.next = now + 0.05; // هامش صغير ضد التقطيع
     s.start(this.next); this.next += buf.duration;

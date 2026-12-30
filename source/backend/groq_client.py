@@ -102,8 +102,13 @@ class GroqClient:
             detail = data.get("error", {}).get("message", "")
         except Exception:
             detail = ""
-        return ServiceError(service, describe(service, r.status_code, detail), r.status_code,
-                            parse_retry_after(r.headers.get("retry-after")))
+        wait = parse_retry_after(r.headers.get("retry-after"))
+        if r.status_code == 429 and wait is None:   # Gemini يكتب المدة في النص. والحد اليومي لا يعود بعد ثوانٍ، فلا نضيع عليه وقتًا
+            if "PerDay" in r.text:
+                wait = 3600.0
+            elif m := re.search(r'"retryDelay"\s*:\s*"(\d+)', r.text):
+                wait = float(m[1]) + 1
+        return ServiceError(service, describe(service, r.status_code, detail), r.status_code, wait)
 
     async def _available(self, base: str, headers: dict, service: str) -> set[str] | None:
         """أسماء النماذج المتاحة. None = لا نعرف (لا إنترنت). يرمي خطأ إن كان المفتاح مرفوضًا."""
@@ -209,7 +214,7 @@ class GroqClient:
                         self.cooling[name(m)] = time.monotonic() + 60
                     elif e.status == 429:
                         self.cooling[name(m)] = time.monotonic() + min(e.retry_after if e.retry_after is not None else 15, 3600)
-                        log.info("بلغ %s حده، ننتقل إلى نموذج آخر", name(m))
+                        log.info("بلغ %s حده (%.0f ث)، ننتقل إلى نموذج آخر", name(m), self.cooling[name(m)] - time.monotonic())
                     elif e.status is not None and e.status < 500:
                         other = [x for x in models[n + 1:] if getattr(x, "provider", "") != getattr(m, "provider", "")]
                         if e.status == 400 and models[n + 1:]:   # رفض صياغة الطلب: نموذج آخر قد يقبله

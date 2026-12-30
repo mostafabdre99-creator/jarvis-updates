@@ -61,7 +61,7 @@
   .field .in { grid-column: 2; } .field small { color: var(--dim); font-size: .9rem; line-height: 1.5; display: block; } .field a, .hint a { color: var(--hot); font-size: .92rem; }
   .hint { color: var(--dim); font-size: .95rem; line-height: 1.6; padding: .3rem 0 .6rem; }
   .link { background: none; border: 0; padding: 0; color: var(--hot); text-decoration: underline; font-size: .92rem; }
-  .btns { display: flex; gap: .7rem; }
+  .btns { display: flex; gap: .7rem; align-items: center; } .btns select { flex: 0 1 11rem; }
 
   #pillview { display: grid; place-items: center; }
   #fake { display: flex; align-items: center; gap: .5rem; height: 2.7rem; padding: 0 .35rem 0 1rem; border-radius: 2rem; background: #050506; border: 1px solid var(--line); box-shadow: 0 0 1.3rem rgb(255 61 80 / .4); font-size: .9rem; transition: opacity .2s; } #fake .orb { width: 2.1rem; }
@@ -123,13 +123,13 @@
         <div class="rows">
           <div class="row"><label for="VOICE_VOLUME">صوت جارفيس</label><span class="slide"><input type="range" id="VOICE_VOLUME" min="10" max="150" step="5"><output></output></span></div>
           <div class="row"><label for="sysvol">صوت الجهاز<small class="more">يتغير فورًا دون حفظ.</small></label><span class="slide"><input type="range" id="sysvol" min="0" max="100" disabled><output>—</output></span></div>
-          <div class="row"><label for="VOICE_SOURCE">نوع الصوت<small class="more">«من جهازي» أسرع ويعمل دون إنترنت. «الأوضح» من Microsoft، وإن تعطل ينتقل وحده إلى صوت جهازك.</small></label><select id="VOICE_SOURCE"><option value="auto">الأوضح (إنترنت)</option><option value="local">من جهازي (فوري)</option></select></div>
+          <div class="row"><label for="VOICE_NAME">الشخصية<small class="more">صوت واحد ثابت، بالعربية والإنجليزية.</small></label><span class="btns"><select id="VOICE_NAME"><option value="M5">رجل: عميق</option><option value="M2">رجل: هادئ</option><option value="M1">رجل: شبابي</option><option value="M3">رجل 4</option><option value="M4">رجل 5</option><option value="F1">امرأة 1</option><option value="F2">امرأة 2</option><option value="F3">امرأة 3</option><option value="F4">امرأة 4</option><option value="F5">امرأة 5</option></select><button class="btn small" id="hear" type="button">اسمعه</button></span></div>
         </div>
       </section>
       <section class="card" data-on="audio">
         <h2 data-icon="mic"><span>الكلام والسمع<small>طريقة كلامه وكيف يلتقط صوتك</small></span></h2>
         <div class="rows">
-          <div class="row"><label for="VOICE_GENDER">المتحدث<small>لصوت الإنترنت فقط</small></label><select id="VOICE_GENDER"><option value="male">رجل</option><option value="female">امرأة</option></select></div>
+          <div class="row"><label for="VOICE_SOURCE">مصدر الصوت<small>صوت Microsoft لهجته مصرية، لكن خدمته تتوقف كثيرًا. إن توقفت يكمل بصوت جهازك نصف ساعة.</small></label><select id="VOICE_SOURCE"><option value="local">جهازي (ثابت)</option><option value="auto">Microsoft (إنترنت)</option></select></div>
           <div class="row"><label for="VOICE_SPEED">سرعة الكلام</label><select id="VOICE_SPEED"><option value="calm">هادئة</option><option value="normal">عادية</option><option value="fast">سريعة</option></select></div>
           <div class="row"><label for="WAKE_SENSITIVITY">التقاط اسمه</label><select id="WAKE_SENSITIVITY"><option value="normal">عادي</option><option value="high">حساس</option></select></div>
           <div class="row"><label for="CHAT_MODE">وضع المحادثة<small>بعد الرد أكمل معه 8 ثوانٍ وأقاطعه دون ذكر اسمه.</small></label><input class="sw" type="checkbox" id="CHAT_MODE"></div>

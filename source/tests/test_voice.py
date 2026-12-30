@@ -1,4 +1,4 @@
-"""الصوت لا يصمت ولا يتأخر: Microsoft، ثم Windows، ثم Gemini، والمحفوظ قبلها كلها."""
+"""الصوت لا يصمت ولا يتأخر ولا يتبدل من جملة لأخرى."""
 import asyncio
 import time
 from pathlib import Path
@@ -30,12 +30,12 @@ async def test_first_sentence_alone_then_joined(make, mock):
     assert len(mock.spoken) < 4   # طلبات أقل على الخدمة
 
 
-async def test_dead_service_moves_to_windows_and_is_not_retried_at_once(make, mock):
+async def test_dead_service_moves_to_the_device_and_is_not_retried_at_once(make, mock):
     mock.edge_down, mock.default_reply = True, THREE
     connect = await make()
     c = await connect()
     await ask(c)
-    assert sorted(" ".join(mock.windows).split()) == sorted(THREE.split())
+    assert sorted(" ".join(t for t, _ in mock.device).split()) == sorted(THREE.split())
     tried = len(mock.spoken)
     await ask(c, "احكيلي تاني")
     assert len(mock.spoken) == tried and not connect.core.voice.good
@@ -45,15 +45,8 @@ async def test_dead_service_moves_to_windows_and_is_not_retried_at_once(make, mo
     assert mock.spoken[-1] == "رجع الصوت الأول."
 
 
-async def test_gemini_voice_when_windows_has_no_arabic(make, mock):
-    mock.edge_down, mock.windows_voice = True, False
-    c = await (await make(gemini_api_key="k"))()
-    await ask(c)
-    assert mock.gemini_said == [mock.default_reply]
-
-
 async def test_all_voices_down_still_answers_in_text_once(make, mock):
-    mock.edge_down, mock.windows_voice = True, False
+    mock.edge_down, mock.device_voice = True, False
     c = await (await make())()
     for _ in range(2):
         n = len(c.events)
@@ -66,7 +59,7 @@ async def test_all_voices_down_still_answers_in_text_once(make, mock):
 async def test_short_lines_need_no_service_second_time(make, mock):
     c = await (await make())()
     await ask(c)
-    mock.edge_down, mock.windows_voice = True, False
+    mock.edge_down, mock.device_voice = True, False
     assert await ask(c) < 0.4 and len(mock.spoken) == 1
 
 
@@ -171,39 +164,9 @@ async def test_silent_microsoft_voice_does_not_hold_the_reply(make, mock, monkey
         await asyncio.sleep(5)
         yield b"\1\1"
     monkeypatch.setattr(voice, "edge", stuck)
-    mock.windows_voice = True
     t, names = time.perf_counter(), []
     assert [p async for p in connect.core.voice.speak("جملة جديدة لم تُحفظ", names.append)]
-    assert time.perf_counter() - t < 1.5 and names == ["windows"] and not connect.core.voice.good
-
-
-async def test_arabic_voice_on_the_device_replaces_a_stuck_service(make, mock):
-    from .mock_services import tone
-    mock.edge_down, mock.windows_voice, mock.default_reply = True, False, THREE
-    said = []
-    mock.local_voice = lambda text: said.append(text) or tone(0.3)
-    connect = await make()
-    c = await connect()
-    await ask(c)
-    assert sorted(" ".join(said).split()) == sorted(THREE.split()) and not mock.gemini_said
-
-
-async def test_device_voice_only_never_asks_the_internet(make, mock):
-    from .mock_services import tone
-    mock.local_voice = lambda text: tone(0.3)
-    c = await (await make(voice_source="local"))()
-    await ask(c)
-    assert not mock.spoken
-
-
-def test_arabic_voice_speaks_and_reads_without_case_endings():
-    from backend import arabic_voice as v
-    pytest.importorskip("espeakng_loader")
-    engine = v._Voice()
-    marked = engine.tashkeel("خفضت الصوت.")
-    assert marked.endswith("ت.") and any(m in marked for m in v.MARKS) and "دِلْوَقْتي" in engine.tashkeel("الساعة دلوقتي خمسة")
-    pcm = engine.speak("فتحت لك يوتيوب، والصوت 50 في المية.", "normal")
-    assert 1.5 < len(pcm) / 48000 < 7 and engine.speak("", "normal") == b"" and engine.speak("...", "normal") == b""
+    assert time.perf_counter() - t < 1.5 and names == ["device"] and not connect.core.voice.good
 
 
 async def test_settings_volume_and_clear_need_our_page(make, mock, monkeypatch):
@@ -222,3 +185,43 @@ async def test_settings_volume_and_clear_need_our_page(make, mock, monkeypatch):
             assert (await h.post(url, json={}, headers={"origin": "https://evil.example"})).status_code == 403
         app.state.core.conversation.messages.append({"role": "user", "content": "سر"})
         assert (await h.post("/api/clear", headers=ours)).status_code == 200 and not app.state.core.conversation.messages
+
+
+async def test_one_fixed_voice_for_everything(make, mock):
+    """العربي والإنجليزي والمحفوظ والمذكّر: صوت واحد، ولا طلب إلى الإنترنت."""
+    connect = await make(voice_source="local", voice_name="M2")
+    c = await connect()
+    for reply in (THREE, "Certainly sir, it is open."):
+        mock.default_reply = reply
+        await ask(c, "احكيلي " + reply[:5])
+    assert not mock.spoken and {n for _, n in mock.device} == {"M2"}
+    count = len(mock.device)
+    await ask(c, "احكيلي كمان")
+    assert len(mock.device) == count      # المحفوظ بنفس الصوت
+    assert connect.core.phrases.get("Certainly sir, it is open.", "microsoft") is None
+
+
+async def test_failed_service_keeps_the_device_voice_for_long(make, mock):
+    mock.edge_down, mock.default_reply = True, "جملة أولى جديدة."
+    connect = await make()
+    c = await connect()
+    await ask(c)
+    assert connect.core.voice.edge_after - time.monotonic() > 1500
+
+
+def test_device_voice_speaks_both_languages():
+    from backend import device_voice as v
+    engine = v._Voice()
+    for text in ("فتحت لك يوتيوب، والصوت 50 في المية.", "I opened Steam and lowered the volume."):
+        pcm = engine.speak(text, "M5", "normal")
+        assert 1.2 < len(pcm) / 48000 < 6 and pcm == engine.speak(text, "M5", "normal")
+    assert engine.speak("...", "M5", "normal") == engine.speak("", "M5", "normal") == b""
+    assert len(engine.speak("كلمة طويلة للتجربة هنا", "M5", "fast")) < len(engine.speak("كلمة طويلة للتجربة هنا", "M5", "calm"))
+
+
+async def test_daily_limit_is_not_retried_every_few_seconds():
+    import httpx
+    from backend.groq_client import GroqClient
+    make_error = lambda body: GroqClient._error(None, httpx.Response(429, text=body), "Gemini").retry_after
+    assert make_error('[{"error":{"message":"q","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{"retryDelay": "31s"}]}}]') == 3600
+    assert make_error('[{"error":{"message":"q","details":[{"retryDelay": "31s"}]}}]') == 32
