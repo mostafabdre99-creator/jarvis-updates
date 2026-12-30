@@ -36,6 +36,8 @@ class ToolContext:
     brain: Any = None   # للنظر في الصور
     camera: Callable[..., Awaitable[Any]] | None = None
     language: str = "ar"
+    status: Callable[[str], Awaitable[None]] | None = None    # خطوة جارية تظهر على الشاشة
+    execute: Callable[[str, dict], Awaitable[dict]] | None = None   # أداة أخرى، بقواعد الموافقة نفسها
 
 
 @dataclass

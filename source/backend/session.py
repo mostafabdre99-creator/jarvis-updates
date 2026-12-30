@@ -695,8 +695,10 @@ class Session:
 
     def _tool_context(self) -> ToolContext:
         c = self.core
-        return ToolContext(self.s, c.db, c.http, self._confirm, c.conversation.reset, c.apps, c.files, c.groq,
-                           self._camera, self.language)
+        ctx = ToolContext(self.s, c.db, c.http, self._confirm, c.conversation.reset, c.apps, c.files, c.groq,
+                          self._camera, self.language, lambda text: self.send("step", text=text))
+        ctx.execute = lambda name, args: c.registry.execute(name, json.dumps(args), ctx)
+        return ctx
 
     async def _camera(self, on: bool | None = None) -> bytes | None:
         """يشغل الكاميرا أو يوقفها، أو (دون قيمة) يطلب لقطة واحدة من الواجهة."""

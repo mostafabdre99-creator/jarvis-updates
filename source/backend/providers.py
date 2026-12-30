@@ -63,6 +63,15 @@ def chat_models(s: Settings) -> list[Model]:
     return out
 
 
+def pilot_models(s: Settings, chat: list[Model]) -> list[Model]:
+    """قيادة البرامج تستهلك طلبات كثيرة، فنبدأ بغير Groq إن وُجد مفتاح له."""
+    out = [m for m in chat if m.provider == "custom"]
+    if s.nvidia_api_key:
+        out.append(Model("qwen/qwen4-35b-a3b", "nvidia", s.nvidia_base_url, s.nvidia_api_key))
+    out += [m for m in chat if m.provider == "gemini"]
+    return out + [m for m in chat if m.provider == "groq"]
+
+
 def vision_models(s: Settings) -> list[Model]:
     out = []
     if s.groq_api_key:

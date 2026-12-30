@@ -93,36 +93,40 @@ def reuse(site: str, url: str, browser: str | None, navigate: bool) -> bool:
     """يذهب إلى تبويب الموقع إن كان مفتوحًا، ويفتح فيه الرابط. False = لا يوجد، أو لم نتأكد، فيُفتح تبويب جديد."""
     if sys.platform != "win32":
         return False
+    from . import uia
+    return uia.run(_reuse, site, url, browser, navigate)
+
+
+def _reuse(site: str, url: str, browser: str | None, navigate: bool) -> bool:
     import uiautomation as auto
 
     from . import win
     started = time.monotonic()
-    with auto.UIAutomationInitializerInThread():
-        auto.SetGlobalSearchTimeout(1)
-        wins = [w for w in win.windows() if w.exe in EXES and browser in (None, EXES[w.exe])]
-        # 1) الموقع هو التبويب الظاهر في نافذة ما
-        for w in wins:
-            if site_of_title(w.title) == site:
-                return _go(auto, win, w.hwnd, site, url, navigate)
-        # 2) الموقع في تبويب خلفي
-        for w in wins:
-            if time.monotonic() - started > 2.5:
-                break
-            for tab in _tabs(auto.ControlFromHandle(w.hwnd)):
-                if site_of_title(tab.Name.split(" - Memory usage")[0]) == site:
-                    if not win.focus(w.hwnd):
-                        return False
-                    try:
-                        tab.GetSelectionItemPattern().Select()
-                    except Exception:
-                        tab.Click(simulateMove=False, waitTime=0)
-                    time.sleep(0.12)
-                    return _go(auto, win, w.hwnd, site, url, navigate)
+    auto.SetGlobalSearchTimeout(1)
+    wins = [w for w in win.windows() if w.exe in EXES and browser in (None, EXES[w.exe])]
+    # 1) الموقع هو التبويب الظاهر في نافذة ما
+    for w in wins:
+        if site_of_title(w.title) == site:
+            return _go(auto, win, w.hwnd, site, url, navigate, started)
+    # 2) الموقع في تبويب خلفي
+    for w in wins:
+        if time.monotonic() - started > 2.5:
+            break
+        for tab in _tabs(auto.ControlFromHandle(w.hwnd)):
+            if site_of_title(tab.Name.split(" - Memory usage")[0]) == site:
+                if not win.focus(w.hwnd):
+                    return False
+                try:
+                    tab.GetSelectionItemPattern().Select()
+                except Exception:
+                    tab.Click(simulateMove=False, waitTime=0)
+                time.sleep(0.12)
+                return _go(auto, win, w.hwnd, site, url, navigate, started)
     return False
 
 
-def _go(auto, win, hwnd: int, site: str, url: str, navigate: bool) -> bool:
-    if not win.focus(hwnd):
+def _go(auto, win, hwnd: int, site: str, url: str, navigate: bool, started: float) -> bool:
+    if time.monotonic() - started > 12 or not win.focus(hwnd):   # تأخرنا: فُتح تبويب جديد بالفعل
         log.info("لم أستطع إظهار نافذة المتصفح")
         return False
     if not navigate:

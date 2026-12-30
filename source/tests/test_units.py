@@ -122,7 +122,7 @@ async def call(reg, ctx, tool_name, /, **args):
 async def test_all_tools_registered(reg):
     assert set(reg.tools) == {"get_time", "get_weather", "reminders", "notes", "todos", "open_item",
                               "system_status", "media_control", "memory",
-                              "web_search", "daily_brief", "calendar_events", "add_calendar_event", "read_mail", "draft_mail", "move_file", "set_brightness", "clean_temp_files", "startup_apps", "set_startup_app",
+                              "web_search", "daily_brief", "pilot", "calendar_events", "add_calendar_event", "read_mail", "draft_mail", "move_file", "set_brightness", "clean_temp_files", "startup_apps", "set_startup_app",
                               "app_usage", "look_at_screen", "look_through_camera", "camera", "find_files", "open_number", "close_app", "power", "read_clipboard"}
 
 

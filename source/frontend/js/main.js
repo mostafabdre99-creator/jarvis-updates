@@ -59,6 +59,7 @@ function assistant() {
       response.append(ol);
     },
     tool_result: () => {},
+    step: (m) => { transcript.textContent = m.text; },
     camera: async (m) => {
       try { await camera.setLive(m.on); } catch { notice('لم أستطع فتح الكاميرا. تأكد أنها موصلة وغير مستخدمة في برنامج آخر.'); }
     },

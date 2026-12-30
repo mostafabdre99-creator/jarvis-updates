@@ -73,6 +73,16 @@ def rect(hwnd: int) -> tuple[int, int, int, int]:
     return r.left, r.top, r.right, r.bottom
 
 
+user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+
+
+def top_at(x: int, y: int) -> int:
+    """النافذة الرئيسية الظاهرة عند هذه النقطة."""
+    h = user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+    return (user32.GetAncestor(h, 2) or h) if h else 0
+
+
 def foreground() -> int:
     return user32.GetForegroundWindow() or 0
 
